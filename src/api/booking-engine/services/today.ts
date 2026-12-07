@@ -144,6 +144,8 @@ export const mapVoucher = (r: any) => ({
   sum: num(r.sum),
   dateOrder: r.dateOrder || null,
   datePay: r.datePay || null,
+  // s325: оплачен картой на сайте (Comgate), но письмо с PDF не ушло
+  mailFailed: r.mailFailed === true,
 });
 
 // Имя join-таблицы — из метаданных Strapi, не хардкодом (длинные имена укорачиваются с хэшем, s204)
@@ -244,8 +246,25 @@ export default {
           knex.raw("to_char(date_pay,'YYYY-MM-DD') as \"datePay\""),
         )
         .limit(50);
+    // s325: оплаченные картой на сайте (Comgate) письмо с PDF получают сами — в списке
+    // «проверьте potvrzení» только те, где письмо не ушло, и оплаченные не через сайт.
+    const mailSentByCard = () =>
+      knex('voucher_payments as vp')
+        .select(knex.raw('1'))
+        .whereRaw('vp.voucher_doc_id = vouchers.document_id')
+        .whereNotNull('vp.mail_sent_at');
     const [paid, unpaid] = await Promise.all([
-      base().where('date_pay', '>=', r.vouchersPaidFrom).where('date_pay', '<=', r.visits.to).orderBy('date_pay', 'desc'),
+      base()
+        .select(
+          knex.raw(
+            `exists (select 1 from voucher_payments vp2 where vp2.voucher_doc_id = vouchers.document_id
+               and vp2.payment_status = 'paid' and vp2.mail_sent_at is null) as "mailFailed"`
+          )
+        )
+        .whereNotExists(mailSentByCard())
+        .where('date_pay', '>=', r.vouchersPaidFrom)
+        .where('date_pay', '<=', r.visits.to)
+        .orderBy('date_pay', 'desc'),
       base()
         .whereNull('date_pay')
         .where('date_order', '>=', r.vouchersUnpaidFrom)

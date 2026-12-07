@@ -52,9 +52,17 @@ export default {
       return;
     }
     try {
-      ctx.body = await strapi
-        .service('api::campaign.campaign')
-        .sendVoucherConfirmation(ctx.request.body || {}, session);
+      const body = ctx.request.body || {};
+      ctx.body = await strapi.service('api::campaign.campaign').sendVoucherConfirmation(body, session);
+      // s325: письмо к оплате картой, которое Comgate-путь не смог отправить, досылают этой формой —
+      // отмечаем его отправленным, чтобы ваучер ушёл из «Сегодня» и из предупреждения в «Potvrzení voucheru».
+      const idVoucher = String(body.voucherId || '').trim();
+      if (idVoucher) {
+        await strapi.db
+          .query('api::voucher-payment.voucher-payment')
+          .updateMany({ where: { idVoucher, paymentStatus: 'paid', mailSentAt: { $null: true } }, data: { mailSentAt: new Date() } })
+          .catch((err) => strapi.log.error(`voucher confirmation: mailSentAt ${idVoucher} — ${err.message}`));
+      }
     } catch (e) {
       if (e instanceof CampaignError) {
         ctx.status = e.status;

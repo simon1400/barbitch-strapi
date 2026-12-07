@@ -86,8 +86,10 @@ test('длинный список обрезается с «і ще N»', () => 
 test('ваучеры: оплаченные за 7 дней со строкой не оплаченных; только не оплаченные; пусто', () => {
   const paid = [{ name: ' Anna ', for: 'Eva', sum: 1500, datePay: '2026-09-27', idVoucher: 'BB-12' }];
   const t = text(A.buildAttention({ today: TODAY, vouchers: { paidRecent: paid, unpaid: [{}, {}] } }));
-  assert.match(t, /Ваучери: оплачені за 7 днів — перевірте, що potvrzení надіслано \(1\)/);
-  assert.match(t, /• <b>Anna<\/b> → Eva · 1 500 Kč · оплачено 27\.09 · № BB-12/);
+  assert.match(t, /Ваучери: potvrzení не надіслано автоматично — перевірте \(1\)/);
+  assert.match(t, /• <b>Anna<\/b> → Eva · 1 500 Kč · оплачено 27\.09 · № BB-12\n/);
+  const failed = text(A.buildAttention({ today: TODAY, vouchers: { paidRecent: [{ ...paid[0], mailFailed: true }], unpaid: [] } }));
+  assert.match(failed, /№ BB-12 · <b>картою, e-mail не пішов<\/b>/);
   assert.match(t, /Не оплачено замовлень за 30 днів: 2/);
   assert.equal(text(A.buildAttention({ today: TODAY, vouchers: { paidRecent: [], unpaid: [{}] } })), '🎁 <b>Ваучери:</b> не оплачено замовлень за 30 днів: 1');
   assert.equal(A.buildAttention({ today: TODAY, vouchers: { paidRecent: [], unpaid: [] } }).sections.length, 0);

@@ -99,8 +99,20 @@ test('mapKorekcePending: одна строка на документ (черно
 test('mapVoucher: сумма числом, «for» из алиаса', () => {
   assert.deepEqual(
     T.mapVoucher({ documentId: 'v', idVoucher: '5416', name: 'Adam', forName: 'Nicol', sum: '1000', dateOrder: '2026-09-24', datePay: null }),
-    { documentId: 'v', idVoucher: '5416', name: 'Adam', for: 'Nicol', sum: 1000, dateOrder: '2026-09-24', datePay: null },
+    { documentId: 'v', idVoucher: '5416', name: 'Adam', for: 'Nicol', sum: 1000, dateOrder: '2026-09-24', datePay: null, mailFailed: false },
   );
+  assert.equal(T.mapVoucher({ mailFailed: true }).mailFailed, true);
+});
+
+test('s325: оплаченные — без ваучеров, чьё письмо Comgate ушло; флаг «письмо не ушло»', () => {
+  const body = SRC.slice(SRC.indexOf('async vouchers('));
+  assert.match(body, /whereNotExists\(mailSentByCard\(\)\)/);
+  assert.match(body, /vp\.voucher_doc_id = vouchers\.document_id/);
+  assert.match(body, /whereNotNull\('vp\.mail_sent_at'\)/);
+  assert.match(body, /vp2\.payment_status = 'paid' and vp2\.mail_sent_at is null\) as "mailFailed"/);
+  // неоплаченные заказы фильтр по письму не трогает
+  const unpaidPart = body.slice(body.indexOf('.whereNull(\'date_pay\')'));
+  assert.ok(!unpaidPart.includes('mailSentByCard'));
 });
 
 test('overview: одна дата и одни окна во все четыре блока', async () => {

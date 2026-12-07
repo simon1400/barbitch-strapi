@@ -69,7 +69,7 @@ export interface AttentionInput {
   pending?: { items: any[]; planRequests: any[] };
   /** запросов управляющей по затратам ждёт владельца (s237); undefined — источник упал */
   costRequests?: number;
-  vouchers?: { paidRecent: any[]; unpaid: any[] };
+  vouchers?: { paidRecent: any[]; unpaid: any[] }; // paidRecent — только те, где potvrzení не ушло само (s325)
   staffDocs?: any[];
   /** staff.reminders().contracts: конец договора / испытательного срока */
   staffContracts?: any[];
@@ -127,16 +127,17 @@ export const buildAttention = (input: AttentionInput): { adminLine: string | nul
     else sections.push(['⏳ <b>Чекає підтвердження (Ke schválení):</b>', line]);
   }
 
-  // ── Ваучеры: оплачены за 7 дней и ещё не реализованы — проверить potvrzení ──
+  // ── Ваучеры: оплачены за 7 дней, potvrzení не ушло само (не через сайт или письмо Comgate не ушло, s325) ──
   if (input.vouchers) {
     const paid = input.vouchers.paidRecent || [];
     const unpaid = input.vouchers.unpaid || [];
     if (paid.length) {
       const rows = paid.map((v) => {
         const to = v.for ? ` → ${esc(v.for)}` : '';
-        return `• <b>${esc(String(v.name || '').trim() || '—')}</b>${to} · ${kc(v.sum)} · оплачено ${dm(v.datePay)}${v.idVoucher ? ` · № ${esc(v.idVoucher)}` : ''}`;
+        const why = v.mailFailed ? ' · <b>картою, e-mail не пішов</b>' : '';
+        return `• <b>${esc(String(v.name || '').trim() || '—')}</b>${to} · ${kc(v.sum)} · оплачено ${dm(v.datePay)}${v.idVoucher ? ` · № ${esc(v.idVoucher)}` : ''}${why}`;
       });
-      const block = [`🎁 <b>Ваучери: оплачені за 7 днів — перевірте, що potvrzení надіслано (${paid.length})</b>`, ...capped(rows, more)];
+      const block = [`🎁 <b>Ваучери: potvrzení не надіслано автоматично — перевірте (${paid.length})</b>`, ...capped(rows, more)];
       if (unpaid.length) block.push(`<i>Не оплачено замовлень за 30 днів: ${unpaid.length}</i>`);
       sections.push(block);
     } else if (unpaid.length) {
