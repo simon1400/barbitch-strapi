@@ -1,0 +1,59 @@
+{
+  "kind": "collectionType",
+  "collectionName": "scheduled_campaigns",
+  "info": {
+    "singularName": "scheduled-campaign",
+    "pluralName": "scheduled-campaigns",
+    "displayName": "Naplánované kampaně",
+    "description": "Отложенная рассылка (s323): cron api::campaign.scheduled.run() шлёт её пачками в окне 10:00–13:50. REST-роутов нет: список/отмена/тест — /api/campaign/scheduled (владелец). Статус называется campaignStatus, потому что status в Strapi 5 зарезервирован."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "template": {
+      "type": "string",
+      "required": true
+    },
+    "subject": {
+      "type": "string",
+      "required": true
+    },
+    "preheader": {
+      "type": "string"
+    },
+    "segment": {
+      "type": "enumeration",
+      "enum": ["all", "no_future_booking_21d"],
+      "default": "all",
+      "required": true
+    },
+    "sendAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "campaignStatus": {
+      "type": "enumeration",
+      "enum": ["planned", "sending", "sent", "cancelled", "failed"],
+      "default": "planned",
+      "required": true
+    },
+    "previewSentAt": {
+      "type": "datetime"
+    },
+    "result": {
+      "type": "json"
+    },
+    "sentAt": {
+      "type": "datetime"
+    },
+    "lockedUntil": {
+      "type": "datetime"
+    }
+  }
+}

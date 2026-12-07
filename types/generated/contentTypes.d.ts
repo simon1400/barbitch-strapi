@@ -1769,49 +1769,6 @@ export interface ApiExtraProfitExtraProfit extends Struct.CollectionTypeSchema {
   };
 }
 
-export interface ApiGoogleReviewGoogleReview
-  extends Struct.CollectionTypeSchema {
-  collectionName: 'google_reviews';
-  info: {
-    description: 'Google reviews synced from Places API';
-    displayName: 'Google Reviews';
-    pluralName: 'google-reviews';
-    singularName: 'google-review';
-  };
-  options: {
-    draftAndPublish: false;
-  };
-  attributes: {
-    comment: Schema.Attribute.Text;
-    createdAt: Schema.Attribute.DateTime;
-    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
-      Schema.Attribute.Private;
-    googleReviewId: Schema.Attribute.String & Schema.Attribute.Unique;
-    locale: Schema.Attribute.String & Schema.Attribute.Private;
-    localizations: Schema.Attribute.Relation<
-      'oneToMany',
-      'api::google-review.google-review'
-    > &
-      Schema.Attribute.Private;
-    publishedAt: Schema.Attribute.DateTime;
-    rating: Schema.Attribute.Integer &
-      Schema.Attribute.Required &
-      Schema.Attribute.SetMinMax<
-        {
-          max: 5;
-          min: 1;
-        },
-        number
-      >;
-    reviewDate: Schema.Attribute.String;
-    reviewerName: Schema.Attribute.String & Schema.Attribute.Required;
-    reviewerPhoto: Schema.Attribute.String;
-    updatedAt: Schema.Attribute.DateTime;
-    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
-      Schema.Attribute.Private;
-  };
-}
-
 export interface ApiFirmInquiryFirmInquiry extends Struct.CollectionTypeSchema {
   collectionName: 'firm_inquiries';
   info: {
@@ -1856,6 +1813,49 @@ export interface ApiFirmInquiryFirmInquiry extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     updatedByName: Schema.Attribute.String;
     value: Schema.Attribute.String;
+  };
+}
+
+export interface ApiGoogleReviewGoogleReview
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'google_reviews';
+  info: {
+    description: 'Google reviews synced from Places API';
+    displayName: 'Google Reviews';
+    pluralName: 'google-reviews';
+    singularName: 'google-review';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    comment: Schema.Attribute.Text;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    googleReviewId: Schema.Attribute.String & Schema.Attribute.Unique;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::google-review.google-review'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    rating: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 5;
+          min: 1;
+        },
+        number
+      >;
+    reviewDate: Schema.Attribute.String;
+    reviewerName: Schema.Attribute.String & Schema.Attribute.Required;
+    reviewerPhoto: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
   };
 }
 
@@ -2919,6 +2919,52 @@ export interface ApiSalonServiceSalonService
   };
 }
 
+export interface ApiScheduledCampaignScheduledCampaign
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'scheduled_campaigns';
+  info: {
+    description: '\u041E\u0442\u043B\u043E\u0436\u0435\u043D\u043D\u0430\u044F \u0440\u0430\u0441\u0441\u044B\u043B\u043A\u0430 (s323): cron api::campaign.scheduled.run() \u0448\u043B\u0451\u0442 \u0435\u0451 \u043F\u0430\u0447\u043A\u0430\u043C\u0438 \u0432 \u043E\u043A\u043D\u0435 10:00\u201313:50. REST-\u0440\u043E\u0443\u0442\u043E\u0432 \u043D\u0435\u0442: \u0441\u043F\u0438\u0441\u043E\u043A/\u043E\u0442\u043C\u0435\u043D\u0430/\u0442\u0435\u0441\u0442 \u2014 /api/campaign/scheduled (\u0432\u043B\u0430\u0434\u0435\u043B\u0435\u0446). \u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0430\u0437\u044B\u0432\u0430\u0435\u0442\u0441\u044F campaignStatus, \u043F\u043E\u0442\u043E\u043C\u0443 \u0447\u0442\u043E status \u0432 Strapi 5 \u0437\u0430\u0440\u0435\u0437\u0435\u0440\u0432\u0438\u0440\u043E\u0432\u0430\u043D.';
+    displayName: 'Napl\u00E1novan\u00E9 kampan\u011B';
+    pluralName: 'scheduled-campaigns';
+    singularName: 'scheduled-campaign';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    campaignStatus: Schema.Attribute.Enumeration<
+      ['planned', 'sending', 'sent', 'cancelled', 'failed']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'planned'>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::scheduled-campaign.scheduled-campaign'
+    > &
+      Schema.Attribute.Private;
+    lockedUntil: Schema.Attribute.DateTime;
+    name: Schema.Attribute.String & Schema.Attribute.Required;
+    preheader: Schema.Attribute.String;
+    previewSentAt: Schema.Attribute.DateTime;
+    publishedAt: Schema.Attribute.DateTime;
+    result: Schema.Attribute.JSON;
+    segment: Schema.Attribute.Enumeration<['all', 'no_future_booking_21d']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'all'>;
+    sendAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    sentAt: Schema.Attribute.DateTime;
+    subject: Schema.Attribute.String & Schema.Attribute.Required;
+    template: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiServiceProvidedServiceProvided
   extends Struct.CollectionTypeSchema {
   collectionName: 'services_provided';
@@ -3671,7 +3717,7 @@ export interface ApiVoucherPaymentVoucherPayment
   extends Struct.CollectionTypeSchema {
   collectionName: 'voucher_payments';
   info: {
-    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275).';
+    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275). REST-rout\u016F nen\u00ED: zalo\u017Een\u00ED \u2014 ve\u0159ejn\u00E1 ru\u010Dka POST /api/engine/vouchers/checkout, stav \u2014 push Comgate + ov\u011B\u0159en\u00ED dotazem, seznam a vr\u00E1cen\u00ED pen\u011Bz \u2014 /engine/admin/voucher-payments (veden\u00ED).';
     displayName: 'Platby voucher\u016F kartou';
     pluralName: 'voucher-payments';
     singularName: 'voucher-payment';
@@ -3701,16 +3747,16 @@ export interface ApiVoucherPaymentVoucherPayment
     mailSentAt: Schema.Attribute.DateTime;
     method: Schema.Attribute.String;
     paidAt: Schema.Attribute.DateTime;
-    price: Schema.Attribute.Integer & Schema.Attribute.Required;
-    publishedAt: Schema.Attribute.DateTime;
-    refundedAt: Schema.Attribute.DateTime;
-    refundedBy: Schema.Attribute.String;
-    serviceName: Schema.Attribute.String;
     paymentStatus: Schema.Attribute.Enumeration<
       ['pending', 'paid', 'cancelled', 'refunded']
     > &
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<'pending'>;
+    price: Schema.Attribute.Integer & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    refundedAt: Schema.Attribute.DateTime;
+    refundedBy: Schema.Attribute.String;
+    serviceName: Schema.Attribute.String;
     test: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     token: Schema.Attribute.String &
       Schema.Attribute.Required &
@@ -4478,6 +4524,7 @@ declare module '@strapi/strapi' {
       'api::salary.salary': ApiSalarySalary;
       'api::salon-hour.salon-hour': ApiSalonHourSalonHour;
       'api::salon-service.salon-service': ApiSalonServiceSalonService;
+      'api::scheduled-campaign.scheduled-campaign': ApiScheduledCampaignScheduledCampaign;
       'api::service-provided.service-provided': ApiServiceProvidedServiceProvided;
       'api::service.service': ApiServiceService;
       'api::shift-handover.shift-handover': ApiShiftHandoverShiftHandover;

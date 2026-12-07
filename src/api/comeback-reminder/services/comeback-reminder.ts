@@ -89,7 +89,18 @@ export default {
         .map((l) => l.clientDocId)
     );
 
-    const skipped = { noEmail: 0, optOut: 0, blacklisted: 0, hasLater: 0, dedup: 0, cooldown: 0 };
+    // s323: кому за последние 3 дня ушла (или прямо сейчас уходит) рассылка —
+    // второе письмо «Čas na další návštěvu» в те же дни не шлём. Сбой проверки
+    // не останавливает напоминания (пустое множество).
+    const campaignRecent = await strapi
+      .service('api::campaign.scheduled')
+      .recentRecipientEmails(3)
+      .catch((e) => {
+        strapi.log.error(`comeback-reminder: campaign dedup failed: ${e.message}`);
+        return new Set();
+      });
+
+    const skipped = { noEmail: 0, optOut: 0, blacklisted: 0, hasLater: 0, dedup: 0, cooldown: 0, campaign: 0 };
     const toSend = [];
 
     for (const [clientDocId, booking] of byClient) {
@@ -100,6 +111,7 @@ export default {
       if (c.blacklisted) { skipped.blacklisted += 1; continue; }
       if (sentPairs.has(`${clientDocId}|${booking.date}`)) { skipped.dedup += 1; continue; }
       if (recentlySent.has(clientDocId)) { skipped.cooldown += 1; continue; }
+      if (campaignRecent.has(email.toLowerCase())) { skipped.campaign += 1; continue; }
 
       // визит окна — реально ПОСЛЕДНИЙ? и нет ли уже будущей активной брони.
       // Поздние noshow/cancelled не блокируют (услугу клиент не получил);

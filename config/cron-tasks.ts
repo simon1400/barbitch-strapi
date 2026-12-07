@@ -3,6 +3,25 @@
 // и NOONA_TOKEN/NOONA_COMPANY_ID — иначе тихий skip (см. сервис digest).
 
 export default {
+  // s323: отложенные рассылки (api::scheduled-campaign): превью за 24 ч, старт в
+  // sendAt, дальше пачками по ~200 каждые 10 минут. Только окно 10:00–13:50.
+  // Выключатель — SCHEDULED_CAMPAIGNS_ENABLED=false (по умолчанию включено:
+  // три записи на декабрь заведены сидом, отменять — в админке «Zrušit»).
+  scheduledCampaigns: {
+    task: async ({ strapi }) => {
+      if (process.env.SCHEDULED_CAMPAIGNS_ENABLED === 'false') return;
+      try {
+        const res = await strapi.service('api::campaign.scheduled').run();
+        if (res.length) strapi.log.info(`scheduled campaigns: ${JSON.stringify(res)}`);
+      } catch (e) {
+        strapi.log.error(`scheduled campaigns cron failed: ${(e as Error).message}`);
+      }
+    },
+    options: {
+      rule: '*/10 10-13 * * *',
+      tz: 'Europe/Prague',
+    },
+  },
   // Синк-зеркало Noona → client/booking (own-booking фаза 1). Выключен по умолчанию:
   // включается ТОЛЬКО env MIRROR_SYNC_ENABLED=true (+ NOONA_TOKEN/NOONA_COMPANY_ID).
   // На проде без явного включения не запустится.

@@ -255,5 +255,11 @@ export default {
       strapi.server.app.proxy = false;
       console.log('🔓 Proxy mode disabled - running in local development mode');
     }
+
+    // s323: три декабрьские рассылки (api::scheduled-campaign) — если их ещё нет
+    strapi
+      .service('api::campaign.scheduled')
+      .ensureSeed()
+      .catch((e) => strapi.log.error(`scheduled-campaign seed: ${e.message}`));
   },
 };

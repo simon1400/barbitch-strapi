@@ -6,6 +6,14 @@
 import { isManagementRole, tokenFromCtx, verifySession } from '../../../utils/admin-jwt';
 import { CampaignError } from '../services/campaign';
 
+const ownerOnly = (ctx) => {
+  const session = verifySession(tokenFromCtx(ctx));
+  if (session && session.role === 'owner') return session;
+  ctx.status = 401;
+  ctx.body = { error: { status: 401, code: 'owner_only', message: 'Kampaně může spravovat jen majitel' } };
+  return null;
+};
+
 export default {
   // POST /api/campaign/send {template, subject, recipients:[{email,variables}], source?}
   async send(ctx) {
@@ -54,6 +62,46 @@ export default {
         return;
       }
       strapi.log.error('voucher confirmation error:', e);
+      ctx.status = 500;
+      ctx.body = { error: { status: 500, code: 'internal', message: 'Internal error' } };
+    }
+  },
+
+  // s323: отложенные кампании — список, отмена, тест владельцу. Только владелец.
+  async scheduledList(ctx) {
+    if (!ownerOnly(ctx)) return;
+    ctx.body = { data: await strapi.service('api::campaign.scheduled').list() };
+  },
+
+  async scheduledCancel(ctx) {
+    if (!ownerOnly(ctx)) return;
+    const r = await strapi.service('api::campaign.scheduled').cancel(String(ctx.params.id || ''));
+    if (!r.ok) {
+      ctx.status = r.code === 'not_found' ? 404 : 409;
+      ctx.body = {
+        error: {
+          status: ctx.status,
+          code: r.code,
+          message: r.code === 'not_found' ? 'Kampaň nenalezena' : 'Zrušit lze jen naplánovanou kampaň',
+        },
+      };
+      return;
+    }
+    ctx.body = { ok: true };
+  },
+
+  async scheduledTest(ctx) {
+    if (!ownerOnly(ctx)) return;
+    try {
+      const r = await strapi.service('api::campaign.scheduled').test(String(ctx.params.id || ''));
+      if (!r) {
+        ctx.status = 404;
+        ctx.body = { error: { status: 404, code: 'not_found', message: 'Kampaň nenalezena' } };
+        return;
+      }
+      ctx.body = r;
+    } catch (e) {
+      strapi.log.error('scheduled campaign test error:', e);
       ctx.status = 500;
       ctx.body = { error: { status: 500, code: 'internal', message: 'Internal error' } };
     }

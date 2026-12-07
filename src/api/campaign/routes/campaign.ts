@@ -23,5 +23,9 @@ export default {
         middlewares: [],
       },
     },
+    // s323: отложенные кампании (владелец; проверка роли в контроллере)
+    { method: 'GET', path: '/campaign/scheduled', handler: 'campaign.scheduledList', config: { auth: false, policies: [], middlewares: [] } },
+    { method: 'POST', path: '/campaign/scheduled/:id/cancel', handler: 'campaign.scheduledCancel', config: { auth: false, policies: [], middlewares: [] } },
+    { method: 'POST', path: '/campaign/scheduled/:id/test', handler: 'campaign.scheduledTest', config: { auth: false, policies: [], middlewares: [] } },
   ],
 };

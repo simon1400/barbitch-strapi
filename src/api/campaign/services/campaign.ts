@@ -28,16 +28,20 @@ const CLIENT_UID = 'api::client.client';
 // Белый список шаблонов = имена файлов в client/src/app/api/email-templates/.
 // Нужен не только для порядка: client-роут подставляет имя в path.join, т.е.
 // без списка «шаблон» вида ../../../secret читал бы посторонние .html с диска.
-const TEMPLATES = new Set([
+export const TEMPLATES = new Set([
   'win-back',
   'birthday-discount',
+  // s323: декабрьские рассылки (отложенные кампании, services/scheduled.ts)
+  'xmas-termine',
+  'xmas-voucher',
+  'silvestr',
 ]);
 
 const MAX_RECIPIENTS = 1000;
 
 // Тот же критерий валидности адреса, что в review-request: «есть собака» мало,
 // в базе лежат заглушки и опечатки с пробелом, а bounce бьёт по репутации домена.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
 const CLIENT_URL = process.env.PUBLIC_SITE_URL || 'https://barbitch.cz';
 
@@ -52,7 +56,7 @@ export class CampaignError extends Error {
 // Postgres регистрозависим, а в базе адреса записаны вперемешку («Lenka.S@…»),
 // и точечный запрос молча не нашёл бы часть клиентов — то есть пропустил бы
 // отписавшихся. Кампании отправляются штучно, лишний запрос тут не жалко.
-const loadClientFlags = async () => {
+export const loadClientFlags = async () => {
   const map = new Map();
   const PAGE = 500;
   for (let start = 0; ; start += PAGE) {
@@ -97,13 +101,28 @@ export default {
       throw new CampaignError(400, 'too_many', `Najednou lze odeslat max. ${MAX_RECIPIENTS} e-mailů`);
     }
 
+    const out = await this.deliver({ template, subject, recipients });
+    strapi.log.info(
+      `campaign send by ${session?.username || '?'}: ${template} → ${out.successful}/${out.acceptedEmails.length} sent, ` +
+      `skipped ${JSON.stringify(out.skipped)} (source ${source})`
+    );
+    const { sentEmails: _s, failedEmails: _f, quotaExceeded: _q, ...rest } = out;
+    return rest;
+  },
+
+  // s323: фильтры + отправка без HTTP-сессии — общая для ручки владельца и
+  // отложенных кампаний (cron). Шаблон/тему проверяет вызывающий.
+  // flags можно передать готовыми (cron шлёт пачками и не хочет каждый раз
+  // перечитывать базу), но по умолчанию читаем свежие — отписка во время
+  // рассылки должна сработать.
+  async deliver({ template, subject, recipients, flags: givenFlags = null }) {
     const secret = process.env.CAMPAIGN_SEND_SECRET;
     if (!secret) {
       throw new CampaignError(503, 'not_configured', 'CAMPAIGN_SEND_SECRET není nastaven');
     }
 
     const requireConsent = process.env.CAMPAIGN_REQUIRE_CONSENT === 'true';
-    const flags = await loadClientFlags();
+    const flags = givenFlags || (await loadClientFlags());
 
     const skipped = { invalid: 0, duplicate: 0, optOut: 0, blacklisted: 0, noConsent: 0 };
     // почему конкретный адрес не получил письмо — показываем владельцу в UI
@@ -147,6 +166,9 @@ export default {
         skipped,
         skippedDetail,
         acceptedEmails: [],
+        sentEmails: [],
+        failedEmails: [],
+        quotaExceeded: null,
         requireConsent,
       };
     }
@@ -162,10 +184,14 @@ export default {
         'send_failed', data?.error || `Odeslání selhalo (${res.status})`);
     }
 
-    strapi.log.info(
-      `campaign send by ${session?.username || '?'}: ${template} → ${data.successful ?? 0}/${accepted.length} sent, ` +
-      `skipped ${JSON.stringify(skipped)} (source ${source})`
-    );
+    // s323: кому письмо реально ушло — по ответу client-роута (results по порядку адресов)
+    const results = Array.isArray(data.results) ? data.results : [];
+    const sentEmails = [];
+    const failedEmails = [];
+    accepted.forEach((a, i) => {
+      if (results[i]?.status === 'fulfilled') sentEmails.push(a.email);
+      else failedEmails.push(a.email);
+    });
 
     return {
       total: recipients.length,
@@ -174,9 +200,13 @@ export default {
       skipped,
       skippedDetail,
       acceptedEmails: accepted.map((a) => a.email),
+      sentEmails,
+      failedEmails,
+      quotaExceeded: data.quotaExceeded || null,
       requireConsent,
     };
   },
+
 
   // Письмо «voucher zaplacen» одному покупателю (страница «Potvrzení voucheru»).
   // Тот же прокси, что у рассылок: браузер сюда, отсюда — в client-роут с
