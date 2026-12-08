@@ -92,6 +92,7 @@ const smenaSvc = () => strapi.service('api::booking-engine.smena');
 const homeSvc = () => strapi.service('api::booking-engine.home');
 const firmInquiriesSvc = () => strapi.service('api::booking-engine.firm-inquiries');
 const voucherPaymentsSvc = () => strapi.service('api::booking-engine.voucher-payments');
+const voucherFulfillmentSvc = () => strapi.service('api::booking-engine.voucher-fulfillment');
 
 // personal.documentId сотрудника сессии: по связи учётки, без связи — по имени (s229, §5а.1)
 const resolveSessionPersonalDocId = async (session) =>
@@ -160,7 +161,46 @@ export default {
   async adminVoucherPaymentRefund(ctx) {
     const session = requireOwner(ctx);
     if (!session) return;
-    await handle(ctx, () => voucherPaymentsSvc().refund({ session, id: ctx.params.id }));
+    await handle(ctx, () =>
+      voucherPaymentsSvc().refund({ session, id: ctx.params.id, expectAmount: ctx.request.body?.expectAmount ?? null })
+    );
+  },
+
+  // s329: GET /api/engine/admin/vouchers/paper — fronta tištěných voucherů (vedení + administrátor)
+  async adminPaperVouchers(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    ctx.set('Cache-Control', 'no-store');
+    await handle(ctx, () => voucherFulfillmentSvc().list());
+  },
+
+  // s329: POST /api/engine/admin/vouchers/paper/:id/:action {trackingNumber?} — printed|ready|shipped|done
+  async adminPaperVoucherAction(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, () =>
+      voucherFulfillmentSvc().action({ session, id: ctx.params.id, action: ctx.params.action, body: ctx.request.body })
+    );
+  },
+
+  // s329: POST /api/engine/admin/vouchers/paper/:id/mail {kind: paid|ready|shipped} — „Poslat znovu“
+  async adminPaperVoucherMail(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, () => voucherFulfillmentSvc().resendMail({ id: ctx.params.id, kind: ctx.request.body?.kind }));
+  },
+
+  // s329: GET /api/engine/admin/vouchers/:id/print — PDF A4 k tisku (jakýkoli zaplacený voucher)
+  async adminVoucherPrint(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, async () => {
+      const f = await voucherFulfillmentSvc().printPdf({ id: ctx.params.id });
+      ctx.set('Content-Type', 'application/pdf');
+      ctx.set('Content-Disposition', `inline; filename="${f.filename}"`);
+      ctx.set('Cache-Control', 'private, no-store');
+      return f.buffer;
+    });
   },
 
   // s274: GET /api/engine/admin/firm-inquiries — všechny poptávky (vedení)

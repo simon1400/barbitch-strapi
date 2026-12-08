@@ -13,6 +13,7 @@
  */
 
 import { pragueDateOf } from './slots-core';
+import { businessDaysSince } from './voucher-payments-core';
 
 const SP_UID = 'api::service-provided.service-provided';
 
@@ -148,6 +149,21 @@ export const mapVoucher = (r: any) => ({
   mailFailed: r.mailFailed === true,
 });
 
+// s329: tištěný voucher ve frontě — ještě nevytištěný / nepředaný (new | printed)
+export const mapPaperVoucher = (r: any, today: string) => ({
+  documentId: r.documentId,
+  idVoucher: r.idVoucher || '',
+  name: r.name || '',
+  for: r.forName || '',
+  sum: num(r.sum),
+  serviceName: r.serviceName || null,
+  delivery: r.delivery === 'packeta' ? 'packeta' : 'pickup',
+  status: r.status === 'printed' ? 'printed' : 'new',
+  datePay: r.datePay || null,
+  /** pracovní dny od zaplacení — souhrn hlásí > 1 */
+  waitDays: r.datePay ? businessDaysSince(r.datePay, today) : 0,
+});
+
 // Имя join-таблицы — из метаданных Strapi, не хардкодом (длинные имена укорачиваются с хэшем, s204)
 const joinTableOf = (uid: string, attrName: string) => {
   const jt = strapi.db.metadata.get(uid)?.attributes?.[attrName]?.joinTable;
@@ -253,8 +269,27 @@ export default {
         .select(knex.raw('1'))
         .whereRaw('vp.voucher_doc_id = vouchers.document_id')
         .whereNotNull('vp.mail_sent_at');
-    const [paid, unpaid] = await Promise.all([
+    const paperQuery = knex('vouchers')
+      .whereNotNull('published_at')
+      .whereIn('delivery_method', ['pickup', 'packeta'])
+      .whereIn('fulfillment_status', ['new', 'printed'])
+      .select(
+        'document_id as documentId',
+        'id_voucher as idVoucher',
+        'name',
+        'for as forName',
+        'sum',
+        'service_name as serviceName',
+        'delivery_method as delivery',
+        'fulfillment_status as status',
+        knex.raw("to_char(date_pay,'YYYY-MM-DD') as \"datePay\""),
+      )
+      .orderBy('date_pay', 'asc')
+      .limit(50);
+    const [paid, unpaid, paper] = await Promise.all([
       base()
+        // s329: tištěné vouchery mají vlastní seznam (fronta), potvrzení s PDF se jim neposílá
+        .where((q) => q.whereNull('delivery_method').orWhere('delivery_method', 'email'))
         .select(
           knex.raw(
             `exists (select 1 from voucher_payments vp2 where vp2.voucher_doc_id = vouchers.document_id
@@ -270,7 +305,12 @@ export default {
         .where('date_order', '>=', r.vouchersUnpaidFrom)
         .where('date_order', '<=', r.visits.to)
         .orderBy('date_order', 'desc'),
+      paperQuery,
     ]);
-    return { paidRecent: paid.map(mapVoucher), unpaid: unpaid.map(mapVoucher) };
+    return {
+      paidRecent: paid.map(mapVoucher),
+      unpaid: unpaid.map(mapVoucher),
+      paper: paper.map((v) => mapPaperVoucher(v, r.visits.to)),
+    };
   },
 };

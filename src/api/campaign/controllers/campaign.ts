@@ -53,6 +53,25 @@ export default {
     }
     try {
       const body = ctx.request.body || {};
+      // s329: tištěný voucher nedostane PDF e-mailem žádnou cestou (PAPER_VOUCHER_PROMPT.md, invariant 3)
+      const idForPaper = String(body.voucherId || '').trim();
+      if (Number(body.attachPdfSum) > 0 && idForPaper) {
+        const paper = await strapi.db.query('api::voucher.voucher').findOne({
+          where: { idVoucher: idForPaper, deliveryMethod: { $in: ['pickup', 'packeta', 'handover'] } },
+          select: ['id'],
+        });
+        if (paper) {
+          ctx.status = 409;
+          ctx.body = {
+            error: {
+              status: 409,
+              code: 'paper_voucher',
+              message: 'Tištěný voucher — PDF se e-mailem neposílá. E-maily o přípravě jdou z bloku „Tištěné vouchery“.',
+            },
+          };
+          return;
+        }
+      }
       ctx.body = await strapi.service('api::campaign.campaign').sendVoucherConfirmation(body, session);
       // s325: письмо к оплате картой, которое Comgate-путь не смог отправить, досылают этой формой —
       // отмечаем его отправленным, чтобы ваучер ушёл из «Сегодня» и из предупреждения в «Potvrzení voucheru».

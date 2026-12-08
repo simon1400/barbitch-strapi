@@ -29,15 +29,20 @@ import {
   checkCheckout,
   checkPush,
   checkSalonSale,
+  chargedOf,
   comgateConfig,
   createPaymentBody,
   fromStatusesFor,
   isExpired,
+  isPaperDelivery,
   nextStatus,
+  packetaWebEnabled,
   parseCreateResponse,
   publicStatus,
+  refundAmountFor,
   refundBlock,
   refundBody,
+  DELIVERY_LABEL,
   SALON_PAY_METHODS,
   statusVerdict,
   validUntilOf,
@@ -68,6 +73,10 @@ const FIELD_MESSAGE = {
   fromName: 'Vyplňte své jméno',
   email: 'Zadejte platný e-mail',
   consent: 'Potvrďte souhlas s obchodními podmínkami',
+  delivery: 'Tento způsob doručení teď nejde vybrat, obnovte prosím stránku',
+  recipientName: 'Vyplňte jméno a příjmení příjemce zásilky',
+  phone: 'Vyplňte telefon pro Zásilkovnu',
+  pickupPoint: 'Vyberte výdejní místo Zásilkovny',
 };
 
 const REFUND_MESSAGE = {
@@ -105,6 +114,7 @@ const cfgOrThrow = () => {
 };
 
 const campaignSvc = () => strapi.service('api::campaign.campaign');
+const fulfillmentSvc = () => strapi.service('api::booking-engine.voucher-fulfillment');
 
 // s328: prodej v salonu — requestId → výsledek (1 h). Dvojí kliknutí nebo „Zkusit znovu“
 // po chybě e-mailu nevytvoří druhý voucher, jen dopošle e-mail. Jeden PM2 proces → stačí paměť.
@@ -117,6 +127,10 @@ const SALON_FIELD_MESSAGE = {
   fromName: 'Vyplňte jméno kupujícího (aspoň 2 znaky)',
   email: 'Zadejte platný e-mail',
   payMethod: 'Vyberte, jak zákazník zaplatil',
+  delivery: 'Vyberte formu voucheru',
+  recipientName: 'Vyplňte jméno a příjmení příjemce zásilky',
+  phone: 'Vyplňte telefon příjemce (Zásilkovna)',
+  pickupPoint: 'Vyplňte číslo (ID) a název výdejního místa',
 };
 
 export default {
@@ -186,11 +200,12 @@ export default {
         return this._salonResult(prev);
       }
 
-      const check = checkSalonSale(body, await this._catalog());
+      const check = checkSalonSale(body, await this._catalog(), { packetaEnabled: packetaWebEnabled(process.env) });
       if (!check.ok) {
         throw new VoucherPaymentError(400, `invalid_${check.field}`, SALON_FIELD_MESSAGE[check.field] || 'Neplatný formulář');
       }
-      const { item, forName, fromName, email, phone, payMethod } = check.data;
+      const { item, forName, fromName, email, phone, payMethod, delivery, surcharge, recipientName, pickupPoint } = check.data;
+      const paper = isPaperDelivery(delivery);
       const by = String(session?.username || '?');
       const today = pragueYmd();
       const idVoucher = await this._newIdVoucher();
@@ -205,28 +220,51 @@ export default {
           email,
           phone,
           serviceName: item.serviceName,
-          deliveryMethod: 'email',
+          deliveryMethod: delivery,
           idVoucher,
           paymentStatus: 'manual',
-          commentAdmin: `Prodáno v salonu ${today.split('-').reverse().join('.')} · ${SALON_PAY_METHODS[payMethod]} · ${by}`,
+          // s329: tištěný — doplatek zvlášť (nominál = sum), zakázka rovnou ve frontě (handover = hotovo)
+          surcharge,
+          ...(paper
+            ? {
+                fulfillmentStatus: delivery === 'handover' ? 'done' : 'new',
+                recipientName,
+                pickupPoint,
+                ...(delivery === 'handover' ? { doneAt: new Date(), doneBy: by, printedAt: new Date(), printedBy: by } : {}),
+              }
+            : {}),
+          commentAdmin: [
+            `Prodáno v salonu ${today.split('-').reverse().join('.')}`,
+            SALON_PAY_METHODS[payMethod],
+            ...(paper ? [`${DELIVERY_LABEL[delivery]} +${surcharge} Kč (celkem ${item.price + surcharge} Kč)`] : []),
+            by,
+          ].join(' · '),
         },
       });
       await strapi.documents(VOUCHER_UID).publish({ documentId: voucher.documentId });
 
       const sale = {
         at: now,
+        documentId: voucher.documentId,
         idVoucher,
         price: item.price,
+        surcharge,
+        total: item.price + surcharge,
+        delivery,
+        deliveryMethod: delivery,
+        pickupPoint,
+        recipientName,
         serviceName: item.serviceName,
         forName,
         buyerName: fromName,
         email,
         validUntil: validUntilOf(today),
-        mailSent: false,
+        // handover bez e-mailu: nic se neposílá (voucher má zákaznice v ruce)
+        mailSent: delivery === 'handover',
         mailError: null,
       };
       salonSales.set(requestId, sale);
-      strapi.log.info(`voucher salon: ${idVoucher} · ${item.price} Kč · ${payMethod} · ${by}`);
+      strapi.log.info(`voucher salon: ${idVoucher} · ${item.price} Kč${surcharge ? ` + ${surcharge} Kč (${delivery})` : ''} · ${payMethod} · ${by}`);
 
       void strapi
         .service('api::booking-engine.booking-notify')
@@ -239,6 +277,14 @@ export default {
   },
 
   async _salonMail(sale, session) {
+    // s329: tištěný voucher — PDF e-mailem nikdy; k vyzvednutí / Zásilkovně e-mail 1 „zaplaceno, připravujeme“
+    if (isPaperDelivery(sale.delivery)) {
+      if (sale.delivery === 'handover') return;
+      const r = await fulfillmentSvc().sendMail('paid', sale.documentId);
+      sale.mailSent = r.ok;
+      sale.mailError = r.ok ? null : r.error;
+      return;
+    }
     try {
       await campaignSvc().sendVoucherConfirmation(
         {
@@ -270,11 +316,12 @@ export default {
     if (!allowCheckout(String(ip || 'unknown'))) {
       throw new VoucherPaymentError(429, 'too_many', 'Příliš mnoho objednávek, zkuste to prosím později');
     }
-    const check = checkCheckout(body, await this._catalog());
+    const check = checkCheckout(body, await this._catalog(), { packetaEnabled: packetaWebEnabled(process.env) });
     if (!check.ok) {
       throw new VoucherPaymentError(400, `invalid_${check.field}`, FIELD_MESSAGE[check.field] || 'Neplatný formulář');
     }
-    const { item, forName, fromName, email, phone } = check.data;
+    const { item, forName, fromName, email, phone, delivery, surcharge, recipientName, pickupPoint } = check.data;
+    const amount = item.price + surcharge;
     const idVoucher = await this._newIdVoucher();
     const token = crypto.randomBytes(24).toString('base64url');
 
@@ -287,7 +334,10 @@ export default {
         email,
         phone,
         serviceName: item.serviceName,
-        deliveryMethod: 'email',
+        deliveryMethod: delivery,
+        surcharge,
+        recipientName,
+        pickupPoint,
         idVoucher,
         paymentStatus: 'pending',
       },
@@ -302,6 +352,8 @@ export default {
         catalogId: item.id,
         serviceName: item.serviceName,
         price: item.price,
+        surcharge,
+        deliveryMethod: delivery,
         email,
         buyerName: fromName,
         forName,
@@ -318,7 +370,8 @@ export default {
         'payment.json',
         createPaymentBody({
           cfg,
-          price: item.price,
+          amount,
+          physical: isPaperDelivery(delivery),
           idVoucher,
           catalogId: item.id,
           email,
@@ -342,7 +395,9 @@ export default {
     }
 
     await strapi.db.query(UID).update({ where: { id: payment.id }, data: { transId: created.transId } });
-    strapi.log.info(`voucher-payments: platba ${created.transId} · voucher ${idVoucher} · ${item.price} Kč${cfg.test ? ' (TEST)' : ''}`);
+    strapi.log.info(
+      `voucher-payments: platba ${created.transId} · voucher ${idVoucher} · ${amount} Kč${surcharge ? ` (${delivery})` : ''}${cfg.test ? ' (TEST)' : ''}`
+    );
     return { redirect: created.redirect, token };
   },
 
@@ -372,10 +427,17 @@ export default {
       if (to === 'paid') {
         const today = pragueYmd();
         // Nejdřív voucher (idempotentní), pak podmíněný přechod — e-mail jde jen jednou.
+        // s329: tištěný voucher → zakázka `new` ve frontě (jen když tam ještě není)
+        const paper = isPaperDelivery(p.deliveryMethod);
         await this._updateVoucher(p.voucherDocId, { datePay: today, paymentStatus: 'paid' }, true);
+        if (paper) {
+          await strapi.db
+            .query(VOUCHER_UID)
+            .updateMany({ where: { documentId: p.voucherDocId, fulfillmentStatus: { $null: true } }, data: { fulfillmentStatus: 'new' } });
+        }
         const won = await this._claim(p.id, 'paid', { paidAt: new Date(), method: verdict.method, failReason: null });
         if (!won) return p;
-        strapi.log.info(`voucher-payments: ZAPLACENO ${p.transId} · voucher ${p.idVoucher} · ${p.price} Kč`);
+        strapi.log.info(`voucher-payments: ZAPLACENO ${p.transId} · voucher ${p.idVoucher} · ${chargedOf(p)} Kč`);
         void this._notifyPaid(p, today);
         await this._sendVoucherMail(p, today);
       } else if (to === 'cancelled') {
@@ -391,6 +453,15 @@ export default {
 
   /** E-mail „voucher je aktivní“ s PDF (Next-roude send-confirmation-voucher). Chyba se zapíše, platbu neshodí. */
   async _sendVoucherMail(p, payYmd: string) {
+    // s329: tištěný voucher — bez PDF, jen e-mail 1 „zaplaceno, voucher připravujeme“.
+    // `mailSentAt` platby = e-mail po zaplacení odešel (pro „Сегодня“ a seznam plateb).
+    if (isPaperDelivery(p.deliveryMethod)) {
+      const r = await fulfillmentSvc().sendMail('paid', p.voucherDocId);
+      await strapi.db
+        .query(UID)
+        .update({ where: { id: p.id }, data: r.ok ? { mailSentAt: new Date(), mailError: null } : { mailError: String(r.error).slice(0, 500) } });
+      return;
+    }
     try {
       await campaignSvc().sendVoucherConfirmation(
         {
@@ -414,7 +485,12 @@ export default {
   /** Telegram salonu (kanál rezervací). Běží mimo platbu: jeho chyba nesmí zastavit voucher ani e-mail. */
   async _notifyPaid(p, payYmd: string) {
     try {
-      await strapi.service('api::booking-engine.booking-notify').sendTelegram(voucherPaidTelegram(p, validUntilOf(payYmd)));
+      const v = isPaperDelivery(p.deliveryMethod)
+        ? await strapi.db.query(VOUCHER_UID).findOne({ where: { documentId: p.voucherDocId }, select: ['pickupPoint', 'recipientName'] })
+        : null;
+      await strapi
+        .service('api::booking-engine.booking-notify')
+        .sendTelegram(voucherPaidTelegram({ ...p, pickupPoint: v?.pickupPoint, recipientName: v?.recipientName }, validUntilOf(payYmd)));
     } catch (e) {
       strapi.log.error(`voucher-payments: Telegram k voucheru ${p.idVoucher} neodešel — ${e.message}`);
     }
@@ -496,6 +572,16 @@ export default {
     return new Set(rows.map((r) => r.documentId));
   },
 
+  /** s329: stav zakázky tištěných voucherů podle documentId. */
+  async _fulfillment(docIds: string[]) {
+    if (!docIds.length) return new Map<string, string>();
+    const rows = await strapi.db.query(VOUCHER_UID).findMany({
+      where: { documentId: { $in: docIds }, fulfillmentStatus: { $notNull: true } },
+      select: ['documentId', 'fulfillmentStatus'],
+    });
+    return new Map(rows.map((r) => [r.documentId, r.fulfillmentStatus]));
+  },
+
   /** Vedení: platby kartou za posledních `days` dní, nejnovější nahoře. */
   async adminList({ days }) {
     const d = Math.min(Math.max(Number(days) || 90, 1), 400);
@@ -504,15 +590,27 @@ export default {
       orderBy: { id: 'desc' },
       limit: 300,
     });
-    const used = await this._usedVouchers([...new Set(rows.map((r) => r.voucherDocId))]);
+    const docIds = [...new Set(rows.map((r) => r.voucherDocId))];
+    const used = await this._usedVouchers(docIds);
+    const fulfillment = await this._fulfillment(docIds);
     const items = rows.map((r) => {
       const voucherUsed = used.has(r.voucherDocId);
+      const fs = fulfillment.get(r.voucherDocId) || null;
+      const refundNow = refundAmountFor(r, { fulfillmentStatus: fs });
       return {
         id: r.documentId,
         idVoucher: r.idVoucher,
         catalogId: r.catalogId,
         serviceName: r.serviceName || null,
         price: r.price,
+        surcharge: Number(r.surcharge) || 0,
+        total: chargedOf(r),
+        delivery: r.deliveryMethod || 'email',
+        fulfillmentStatus: fs,
+        refundAmount: r.refundAmount ?? null,
+        // kolik by se vrátilo teď (po odeslání / vydání bez doplatku)
+        refundNow: refundNow.amount,
+        surchargeKept: refundNow.surchargeKept,
         email: r.email,
         buyerName: r.buyerName,
         forName: r.forName,
@@ -534,8 +632,12 @@ export default {
     return { items, configured: Boolean(comgateConfig(process.env)) };
   },
 
-  /** Majitel: vrátit celou částku přes Comgate; voucher pak neplatí. */
-  async refund({ session, id }) {
+  /**
+   * Majitel: vrátit peníze přes Comgate; voucher pak neplatí. s329: u tištěného do odeslání /
+   * vydání celou platbu, potom jen nominál (doplatek propadá) — částka podle `refundAmountFor`.
+   * `expectAmount` z potvrzení v adminu: když se mezitím stav změnil, nevracet jinou částku.
+   */
+  async refund({ session, id, expectAmount }: { session: any; id: string; expectAmount?: number | null }) {
     const cfg = cfgOrThrow();
     if (!DOC_ID.test(String(id || ''))) throw new VoucherPaymentError(404, 'not_found', 'Platba nenalezena');
     const p0 = await strapi.db.query(UID).findOne({ where: { documentId: id }, select: ['id'] });
@@ -545,17 +647,27 @@ export default {
       const used = await this._usedVouchers([p.voucherDocId]);
       const block = refundBlock(p, { dateRealized: used.has(p.voucherDocId) ? 'x' : null });
       if (block) throw new VoucherPaymentError(409, block, REFUND_MESSAGE[block]);
+      const fs = (await this._fulfillment([p.voucherDocId])).get(p.voucherDocId) || null;
+      const { amount, surchargeKept } = refundAmountFor(p, { fulfillmentStatus: fs });
+      if (expectAmount !== undefined && expectAmount !== null && Number(expectAmount) !== amount) {
+        throw new VoucherPaymentError(409, 'amount_changed', `Částka k vrácení se mezitím změnila na ${amount} Kč — obnovte seznam`);
+      }
 
-      const res = await this._comgate(cfg, 'POST', 'refund.json', refundBody(p));
+      const res = await this._comgate(cfg, 'POST', 'refund.json', refundBody(p, amount));
       if (Number(res?.code) !== 0) {
         strapi.log.error(`voucher-payments: Comgate odmítl vrácení ${p.transId} — ${res?.code} ${res?.message}`);
         throw new VoucherPaymentError(502, 'refund_failed', `Comgate vrácení odmítl: ${res?.message || res?.code}`);
       }
       const who = String(session?.username || '?').slice(0, 100);
-      await this._claim(p.id, 'refunded', { refundedAt: new Date(), refundedBy: who });
-      await this._updateVoucher(p.voucherDocId, { paymentStatus: 'refunded' }, true);
-      strapi.log.info(`voucher-payments: VRÁCENO ${p.transId} · voucher ${p.idVoucher} · ${p.price} Kč · ${who}`);
-      return { ok: true };
+      await this._claim(p.id, 'refunded', { refundedAt: new Date(), refundedBy: who, refundAmount: amount });
+      await this._updateVoucher(
+        p.voucherDocId,
+        { paymentStatus: 'refunded', ...(Number(p.surcharge) > 0 ? { surchargeRefunded: surchargeKept === 0 } : {}) },
+        true
+      );
+      if (fs) await fulfillmentSvc().cancel(p.voucherDocId);
+      strapi.log.info(`voucher-payments: VRÁCENO ${p.transId} · voucher ${p.idVoucher} · ${amount} Kč z ${chargedOf(p)} Kč · ${who}`);
+      return { ok: true, amount };
     });
   },
 };

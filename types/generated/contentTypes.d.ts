@@ -3717,7 +3717,7 @@ export interface ApiVoucherPaymentVoucherPayment
   extends Struct.CollectionTypeSchema {
   collectionName: 'voucher_payments';
   info: {
-    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275). REST-rout\u016F nen\u00ED: zalo\u017Een\u00ED \u2014 ve\u0159ejn\u00E1 ru\u010Dka POST /api/engine/vouchers/checkout, stav \u2014 push Comgate + ov\u011B\u0159en\u00ED dotazem, seznam a vr\u00E1cen\u00ED pen\u011Bz \u2014 /engine/admin/voucher-payments (veden\u00ED).';
+    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275). REST-rout\u016F nen\u00ED: zalo\u017Een\u00ED \u2014 ve\u0159ejn\u00E1 ru\u010Dka POST /api/engine/vouchers/checkout, stav \u2014 push Comgate + ov\u011B\u0159en\u00ED dotazem, seznam a vr\u00E1cen\u00ED pen\u011Bz \u2014 /engine/admin/voucher-payments (veden\u00ED). s329: price = nomin\u00E1l voucheru, surcharge = doplatek za ti\u0161t\u011Bn\u00FD voucher; v Comgate se plat\u00ED price + surcharge. refundAmount = kolik se vr\u00E1tilo (K\u010D).';
     displayName: 'Platby voucher\u016F kartou';
     pluralName: 'voucher-payments';
     singularName: 'voucher-payment';
@@ -3733,6 +3733,7 @@ export interface ApiVoucherPaymentVoucherPayment
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    deliveryMethod: Schema.Attribute.String;
     email: Schema.Attribute.Email & Schema.Attribute.Required;
     failReason: Schema.Attribute.String;
     forName: Schema.Attribute.String;
@@ -3754,9 +3755,18 @@ export interface ApiVoucherPaymentVoucherPayment
       Schema.Attribute.DefaultTo<'pending'>;
     price: Schema.Attribute.Integer & Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    refundAmount: Schema.Attribute.Integer;
     refundedAt: Schema.Attribute.DateTime;
     refundedBy: Schema.Attribute.String;
     serviceName: Schema.Attribute.String;
+    surcharge: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<0>;
     test: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     token: Schema.Attribute.String &
       Schema.Attribute.Required &
@@ -3775,7 +3785,7 @@ export interface ApiVoucherPaymentVoucherPayment
 export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
   collectionName: 'vouchers';
   info: {
-    description: '';
+    description: 's329 (ti\u0161t\u011Bn\u00FD voucher): deliveryMethod pickup/packeta/handover, surcharge = doplatek (ne nomin\u00E1l, ten je v sum), fulfillment* = fronta k vy\u0159\u00EDzen\u00ED. Pole fronty m\u011Bn\u00ED /engine/admin/vouchers/paper \u2014 ru\u010Dn\u011B v panelu je neupravujte.';
     displayName: '\u0412\u0430\u0443\u0447\u0435\u0440\u044B';
     pluralName: 'vouchers';
     singularName: 'voucher';
@@ -3792,10 +3802,19 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
     dateOrder: Schema.Attribute.Date & Schema.Attribute.Required;
     datePay: Schema.Attribute.Date;
     dateRealized: Schema.Attribute.Date;
-    deliveryMethod: Schema.Attribute.Enumeration<['email']> &
+    deliveryMethod: Schema.Attribute.Enumeration<
+      ['email', 'pickup', 'packeta', 'handover']
+    > &
       Schema.Attribute.DefaultTo<'email'>;
+    doneAt: Schema.Attribute.DateTime;
+    doneBy: Schema.Attribute.String;
     email: Schema.Attribute.Email;
     for: Schema.Attribute.String;
+    fulfillmentCancelledAt: Schema.Attribute.DateTime;
+    fulfillmentMailError: Schema.Attribute.Text;
+    fulfillmentStatus: Schema.Attribute.Enumeration<
+      ['new', 'printed', 'ready', 'shipped', 'done', 'cancelled']
+    >;
     idVoucher: Schema.Attribute.String &
       Schema.Attribute.Required &
       Schema.Attribute.Unique;
@@ -3806,14 +3825,36 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Private;
     name: Schema.Attribute.String & Schema.Attribute.Required;
+    paidMailSentAt: Schema.Attribute.DateTime;
     paymentStatus: Schema.Attribute.Enumeration<
       ['manual', 'pending', 'paid', 'cancelled', 'refunded']
     > &
       Schema.Attribute.DefaultTo<'manual'>;
     phone: Schema.Attribute.String;
+    pickupPoint: Schema.Attribute.JSON;
+    printedAt: Schema.Attribute.DateTime;
+    printedBy: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
+    readyAt: Schema.Attribute.DateTime;
+    readyBy: Schema.Attribute.String;
+    readyMailSentAt: Schema.Attribute.DateTime;
+    recipientName: Schema.Attribute.String;
     serviceName: Schema.Attribute.String;
+    shippedAt: Schema.Attribute.DateTime;
+    shippedBy: Schema.Attribute.String;
+    shippedMailSentAt: Schema.Attribute.DateTime;
     sum: Schema.Attribute.BigInteger & Schema.Attribute.Required;
+    surcharge: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<0>;
+    surchargeRefunded: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    trackingNumber: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;

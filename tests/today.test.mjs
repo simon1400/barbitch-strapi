@@ -25,7 +25,15 @@ const dataUrl = (js) => 'data:text/javascript;base64,' + Buffer.from(js, 'utf8')
 const slotsUrl = dataUrl(transpile(read('api/booking-engine/services/slots-core.ts')));
 const SRC = read('api/booking-engine/services/today.ts');
 assert.ok(SRC.includes("from './slots-core';"), 'today импортирует slots-core');
-const T = await import(dataUrl(transpile(SRC.split("from './slots-core';").join(`from '${slotsUrl}';`))));
+// s329: today импортирует ещё voucher-payments-core (рабочие дни бумажных ваучеров)
+const vpcUrl = dataUrl(transpile(read('api/booking-engine/services/voucher-payments-core.ts')));
+const T = await import(
+  dataUrl(
+    transpile(
+      SRC.split("from './slots-core';").join(`from '${slotsUrl}';`).split("from './voucher-payments-core';").join(`from '${vpcUrl}';`)
+    )
+  )
+);
 
 test('resolveDate: валидная дата как есть, мусор → пражское сегодня', () => {
   const now = new Date('2026-09-25T22:30:00Z'); // в Праге уже 26.09 00:30

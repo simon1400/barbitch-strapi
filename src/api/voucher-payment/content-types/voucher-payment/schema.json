@@ -5,7 +5,7 @@
     "singularName": "voucher-payment",
     "pluralName": "voucher-payments",
     "displayName": "Platby voucherů kartou",
-    "description": "Platba dárkového voucheru přes Comgate (s275). REST-routů není: založení — veřejná ručka POST /api/engine/vouchers/checkout, stav — push Comgate + ověření dotazem, seznam a vrácení peněz — /engine/admin/voucher-payments (vedení)."
+    "description": "Platba dárkového voucheru přes Comgate (s275). REST-routů není: založení — veřejná ručka POST /api/engine/vouchers/checkout, stav — push Comgate + ověření dotazem, seznam a vrácení peněz — /engine/admin/voucher-payments (vedení). s329: price = nominál voucheru, surcharge = doplatek za tištěný voucher; v Comgate se platí price + surcharge. refundAmount = kolik se vrátilo (Kč)."
   },
   "options": {
     "draftAndPublish": false
@@ -25,7 +25,12 @@
     },
     "paymentStatus": {
       "type": "enumeration",
-      "enum": ["pending", "paid", "cancelled", "refunded"],
+      "enum": [
+        "pending",
+        "paid",
+        "cancelled",
+        "refunded"
+      ],
       "default": "pending",
       "required": true
     },
@@ -47,6 +52,14 @@
     "price": {
       "type": "integer",
       "required": true
+    },
+    "surcharge": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "deliveryMethod": {
+      "type": "string"
     },
     "email": {
       "type": "email",
@@ -79,6 +92,9 @@
     },
     "refundedBy": {
       "type": "string"
+    },
+    "refundAmount": {
+      "type": "integer"
     },
     "mailSentAt": {
       "type": "datetime"

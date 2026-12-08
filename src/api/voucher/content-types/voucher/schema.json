@@ -5,7 +5,7 @@
     "singularName": "voucher",
     "pluralName": "vouchers",
     "displayName": "Ваучеры",
-    "description": ""
+    "description": "s329 (tištěný voucher): deliveryMethod pickup/packeta/handover, surcharge = doplatek (ne nominál, ten je v sum), fulfillment* = fronta k vyřízení. Pole fronty mění /engine/admin/vouchers/paper — ručně v panelu je neupravujte."
   },
   "options": {
     "draftAndPublish": true
@@ -57,7 +57,10 @@
       "type": "enumeration",
       "default": "email",
       "enum": [
-        "email"
+        "email",
+        "pickup",
+        "packeta",
+        "handover"
       ]
     },
     "paymentStatus": {
@@ -70,6 +73,74 @@
         "refunded"
       ],
       "default": "manual"
+    },
+    "surcharge": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "surchargeRefunded": {
+      "type": "boolean",
+      "default": false
+    },
+    "fulfillmentStatus": {
+      "type": "enumeration",
+      "enum": [
+        "new",
+        "printed",
+        "ready",
+        "shipped",
+        "done",
+        "cancelled"
+      ]
+    },
+    "recipientName": {
+      "type": "string"
+    },
+    "pickupPoint": {
+      "type": "json"
+    },
+    "trackingNumber": {
+      "type": "string"
+    },
+    "printedAt": {
+      "type": "datetime"
+    },
+    "printedBy": {
+      "type": "string"
+    },
+    "readyAt": {
+      "type": "datetime"
+    },
+    "readyBy": {
+      "type": "string"
+    },
+    "shippedAt": {
+      "type": "datetime"
+    },
+    "shippedBy": {
+      "type": "string"
+    },
+    "doneAt": {
+      "type": "datetime"
+    },
+    "doneBy": {
+      "type": "string"
+    },
+    "fulfillmentCancelledAt": {
+      "type": "datetime"
+    },
+    "paidMailSentAt": {
+      "type": "datetime"
+    },
+    "readyMailSentAt": {
+      "type": "datetime"
+    },
+    "shippedMailSentAt": {
+      "type": "datetime"
+    },
+    "fulfillmentMailError": {
+      "type": "text"
     }
   }
 }

@@ -122,6 +122,11 @@ export default {
     // s328: prodej voucheru v salonu (vedení + administrátor)
     admin('GET', '/engine/admin/vouchers/salon/catalog', 'booking-engine.adminSalonVoucherCatalog'),
     admin('POST', '/engine/admin/vouchers/salon', 'booking-engine.adminSalonVoucherSale'),
+    // s329: tištěné vouchery — fronta k vyřízení, kroky, e-mail znovu, PDF k tisku (vedení + administrátor)
+    admin('GET', '/engine/admin/vouchers/paper', 'booking-engine.adminPaperVouchers'),
+    admin('POST', '/engine/admin/vouchers/paper/:id/mail', 'booking-engine.adminPaperVoucherMail'),
+    admin('POST', '/engine/admin/vouchers/paper/:id/:action', 'booking-engine.adminPaperVoucherAction'),
+    admin('GET', '/engine/admin/vouchers/:id/print', 'booking-engine.adminVoucherPrint'),
     admin('POST', '/engine/admin/costs/:id/files', 'booking-engine.adminCostFileUpload'),
     admin('GET', '/engine/admin/costs/:id/files/:fid', 'booking-engine.adminCostFileDownload'),
     admin('DELETE', '/engine/admin/costs/:id/files/:fid', 'booking-engine.adminCostFileDelete'),

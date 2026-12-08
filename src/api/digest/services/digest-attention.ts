@@ -69,7 +69,7 @@ export interface AttentionInput {
   pending?: { items: any[]; planRequests: any[] };
   /** запросов управляющей по затратам ждёт владельца (s237); undefined — источник упал */
   costRequests?: number;
-  vouchers?: { paidRecent: any[]; unpaid: any[] }; // paidRecent — только те, где potvrzení не ушло само (s325)
+  vouchers?: { paidRecent: any[]; unpaid: any[]; paper?: any[] }; // paidRecent — только те, где potvrzení не ушло само (s325); paper — черга паперових (s329)
   staffDocs?: any[];
   /** staff.reminders().contracts: конец договора / испытательного срока */
   staffContracts?: any[];
@@ -142,6 +142,19 @@ export const buildAttention = (input: AttentionInput): { adminLine: string | nul
       sections.push(block);
     } else if (unpaid.length) {
       sections.push([`🎁 <b>Ваучери:</b> не оплачено замовлень за 30 днів: ${unpaid.length}`]);
+    }
+  }
+
+  // ── s329: паперові ваучери — оплачені, але не надруковані / не передані довше 1 робочого дня ──
+  if (input.vouchers?.paper) {
+    const late = input.vouchers.paper.filter((v) => Number(v.waitDays) > 1);
+    if (late.length) {
+      const rows = late.map((v) => {
+        const how = v.delivery === 'packeta' ? 'Zásilkovna' : 'самовивіз';
+        const st = v.status === 'printed' ? 'надруковано, не передано' : 'не надруковано';
+        return `• № ${esc(v.idVoucher)} · ${esc(String(v.name || '').trim() || '—')}${v.for ? ` → ${esc(v.for)}` : ''} · ${how} · ${st} · оплачено ${dm(v.datePay)}`;
+      });
+      sections.push([`📮 <b>Паперові ваучери чекають довше 1 робочого дня (${late.length})</b>`, ...capped(rows, more)]);
     }
   }
 
