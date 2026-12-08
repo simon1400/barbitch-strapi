@@ -41,7 +41,9 @@ const MAX_RECIPIENTS = 1000;
 
 // Тот же критерий валидности адреса, что в review-request: «есть собака» мало,
 // в базе лежат заглушки и опечатки с пробелом, а bounce бьёт по репутации домена.
-export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+// Только ASCII: Resend отклоняет адрес с «á»/кириллицей (422 validation_error) —
+// и вместе с ним ВСЮ пачку из 100 писем (8.12: 2 таких адреса → 200 не ушло).
+export const EMAIL_RE = /^[!-?A-~]+@[!-?A-~]+\.[A-Za-z]{2,}$/;
 
 const CLIENT_URL = process.env.PUBLIC_SITE_URL || 'https://barbitch.cz';
 
