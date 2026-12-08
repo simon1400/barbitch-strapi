@@ -556,8 +556,8 @@ export default {
       for (let start = 0; ; start += 1000) {
         const page = await strapi.documents(BOOKING_UID).findMany({
           filters: withoutInternal({ createdAt: { $gte: from.toISOString() }, status: { $ne: 'cancelled' } }),
-          fields: ['createdAt', 'status', 'totalPrice', 'attribution', 'date'],
-          populate: { client: { fields: ['email'] } },
+          fields: ['createdAt', 'status', 'totalPrice', 'attribution', 'date', 'startsAt', 'services', 'clientNameRaw', 'employeeNameRaw', 'createdByName'],
+          populate: { client: { fields: ['email', 'name'] }, employee: { fields: ['name'] } },
           start,
           limit: 1000,
         });
@@ -570,6 +570,9 @@ export default {
         const sent = new Set((c.result?.sent || []).map(lc));
         const byLink = { count: 0, sum: 0 };
         const after = { count: 0, sum: 0, clients: new Set() };
+        // s326: сами брони (владелец хочет видеть, кто, к кому и на когда) —
+        // ручка только для owner, имена клиенток тут допустимы
+        const items = [];
         for (const b of bookings) {
           const tb = ms(b.createdAt);
           if (!(tb >= t0)) continue;
@@ -580,15 +583,34 @@ export default {
             byLink.sum += price;
           }
           const email = lc(b.client?.email);
-          if (tb <= t1 && email && sent.has(email)) {
+          const isAfter = Boolean(tb <= t1 && email && sent.has(email));
+          if (isAfter) {
             after.count += 1;
             after.sum += price;
             after.clients.add(email);
           }
+          if (camp === c.template || isAfter) {
+            items.push({
+              documentId: b.documentId,
+              byLink: camp === c.template,
+              recipient: Boolean(email && sent.has(email)),
+              clientName: b.client?.name || b.clientNameRaw || '',
+              employeeName: b.employee?.name || b.employeeNameRaw || '',
+              date: b.date || null,
+              startsAt: b.startsAt || null,
+              services: (Array.isArray(b.services) ? b.services : []).map((x) => x?.title).filter(Boolean),
+              totalPrice: price,
+              status: b.status,
+              createdAt: b.createdAt,
+              createdByName: b.createdByName || null,
+            });
+          }
         }
+        items.sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
         statsById.set(c.id, {
           byLink,
           after7d: { count: after.count, sum: after.sum, clients: after.clients.size },
+          items,
           windowClosed: now.getTime() > t1,
         });
       }
