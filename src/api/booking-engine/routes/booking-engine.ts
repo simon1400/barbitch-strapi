@@ -119,6 +119,9 @@ export default {
     // s275: platby voucherů kartou — seznam (vedení), vrácení peněz (majitel)
     admin('GET', '/engine/admin/voucher-payments', 'booking-engine.adminVoucherPayments'),
     admin('POST', '/engine/admin/voucher-payments/:id/refund', 'booking-engine.adminVoucherPaymentRefund'),
+    // s328: prodej voucheru v salonu (vedení + administrátor)
+    admin('GET', '/engine/admin/vouchers/salon/catalog', 'booking-engine.adminSalonVoucherCatalog'),
+    admin('POST', '/engine/admin/vouchers/salon', 'booking-engine.adminSalonVoucherSale'),
     admin('POST', '/engine/admin/costs/:id/files', 'booking-engine.adminCostFileUpload'),
     admin('GET', '/engine/admin/costs/:id/files/:fid', 'booking-engine.adminCostFileDownload'),
     admin('DELETE', '/engine/admin/costs/:id/files/:fid', 'booking-engine.adminCostFileDelete'),

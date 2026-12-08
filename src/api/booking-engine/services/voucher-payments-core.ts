@@ -58,6 +58,40 @@ export const checkCheckout = (body: any, catalog: CatalogItem[]): CheckoutCheck 
   return { ok: true, data: { item, forName, fromName, email, phone } };
 };
 
+// ── s328: prodej voucheru v salonu (admin, platba terminálem / hotově) ──────────────
+/** Jméno v salonu smí být delší než na webu — PDF ho zmenší / zalomí do dvou řádků (client voucherPdf). */
+export const SALON_NAME_MAX = 40;
+export const SALON_PAY_METHODS = { card: 'kartou (terminál)', cash: 'hotově' } as const;
+export type SalonPayMethod = keyof typeof SALON_PAY_METHODS;
+/** Klíč požadavku z admina — dvojí kliknutí / opakování po chybě nevytvoří druhý voucher. */
+export const SALON_REQUEST_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+export type SalonSaleCheck =
+  | {
+      ok: true;
+      data: { item: CatalogItem; forName: string; fromName: string; email: string; phone: string | null; payMethod: SalonPayMethod };
+    }
+  | { ok: false; field: 'requestId' | 'voucherId' | 'forName' | 'fromName' | 'email' | 'payMethod' };
+
+/** Formulář „Prodej v salonu“. Cena vždy z katalogu (jako web), souhlas s podmínkami se nežádá. */
+export const checkSalonSale = (body: any, catalog: CatalogItem[]): SalonSaleCheck => {
+  const b = body && typeof body === 'object' ? body : {};
+  if (!SALON_REQUEST_RE.test(String(b.requestId ?? ''))) return { ok: false, field: 'requestId' };
+  const item = catalog.find((i) => i.id === String(b.voucherId ?? ''));
+  if (!item || !(item.price > 0)) return { ok: false, field: 'voucherId' };
+  const forName = text(b.forName, SALON_NAME_MAX);
+  if (forName.length < 2) return { ok: false, field: 'forName' };
+  const fromName = text(b.fromName, SALON_NAME_MAX);
+  if (fromName.length < 2) return { ok: false, field: 'fromName' };
+  const email = String(b.email ?? '').trim();
+  // jen ASCII: adresu s diakritikou Resend odmítne (s326) — a voucher by už existoval bez e-mailu
+  if (email.length > EMAIL_MAX || !EMAIL_RE.test(email) || !/^[!-~]+$/.test(email)) return { ok: false, field: 'email' };
+  const payMethod = String(b.payMethod ?? '');
+  if (!Object.prototype.hasOwnProperty.call(SALON_PAY_METHODS, payMethod)) return { ok: false, field: 'payMethod' };
+  const phone = text(b.phone, 30) || null;
+  return { ok: true, data: { item, forName, fromName, email, phone, payMethod: payMethod as SalonPayMethod } };
+};
+
 export interface ComgateConfig {
   merchant: string;
   secret: string;
@@ -228,13 +262,16 @@ const escTg = (v: unknown) =>
 /** Zpráva do Telegramu salonu po zaplacení. Jména píše zákazník, proto se escapují (parse_mode HTML). */
 export const voucherPaidTelegram = (
   p: { idVoucher: string; price: number; serviceName?: string | null; buyerName?: string | null; forName?: string | null; test?: boolean },
-  validUntil: string
+  validUntil: string,
+  /** s328: prodáno v salonu — kdo prodal a jak se platilo (jinak platba kartou na webu). */
+  salon?: { by: string; payMethod: SalonPayMethod }
 ) =>
   [
-    `🎁 <b>Nový voucher zaplacen</b>${p.test ? ' · 🧪 TEST' : ''}`,
-    `💳 <b>${p.price.toLocaleString('cs-CZ')} Kč</b> · ${p.serviceName ? escTg(p.serviceName) : 'voucher na částku'}`,
+    salon ? '🎁 <b>Voucher prodán v salonu</b>' : `🎁 <b>Nový voucher zaplacen</b>${p.test ? ' · 🧪 TEST' : ''}`,
+    `${salon?.payMethod === 'cash' ? '💵' : '💳'} <b>${p.price.toLocaleString('cs-CZ')} Kč</b> · ${p.serviceName ? escTg(p.serviceName) : 'voucher na částku'}`,
     `👤 ${escTg(p.buyerName || '—')} → ${escTg(p.forName || '—')}`,
     `🎟 № ${escTg(p.idVoucher)} · platí do ${escTg(validUntil)}`,
+    ...(salon ? [`🏪 ${SALON_PAY_METHODS[salon.payMethod]} · prodal(a) ${escTg(salon.by)}`] : []),
   ].join('\n');
 
 /** Co vidí stránka výsledku (bez osobních údajů kromě zamaskovaného e-mailu). */

@@ -28,6 +28,7 @@ import {
   buildCatalog,
   checkCheckout,
   checkPush,
+  checkSalonSale,
   comgateConfig,
   createPaymentBody,
   fromStatusesFor,
@@ -37,6 +38,7 @@ import {
   publicStatus,
   refundBlock,
   refundBody,
+  SALON_PAY_METHODS,
   statusVerdict,
   validUntilOf,
   voucherPaidTelegram,
@@ -104,6 +106,19 @@ const cfgOrThrow = () => {
 
 const campaignSvc = () => strapi.service('api::campaign.campaign');
 
+// s328: prodej v salonu — requestId → výsledek (1 h). Dvojí kliknutí nebo „Zkusit znovu“
+// po chybě e-mailu nevytvoří druhý voucher, jen dopošle e-mail. Jeden PM2 proces → stačí paměť.
+const SALON_KEEP_MS = 60 * 60 * 1000;
+const salonSales = new Map<string, any>();
+const SALON_FIELD_MESSAGE = {
+  requestId: 'Obnovte prosím stránku a zkuste to znovu',
+  voucherId: 'Vyberte voucher',
+  forName: 'Vyplňte jméno obdarované (aspoň 2 znaky)',
+  fromName: 'Vyplňte jméno kupujícího (aspoň 2 znaky)',
+  email: 'Zadejte platný e-mail',
+  payMethod: 'Vyberte, jak zákazník zaplatil',
+};
+
 export default {
   /** Volání Comgate REST v2.0. Vrací JSON odpovědi (i s chybovým `code`), síťová chyba = výjimka. */
   async _comgate(cfg, method: 'GET' | 'POST' | 'DELETE', path: string, body?: any) {
@@ -147,6 +162,107 @@ export default {
   async _updateVoucher(documentId: string, data: any, publish: boolean) {
     await strapi.documents(VOUCHER_UID).update({ documentId, status: 'draft', data });
     if (publish) await strapi.documents(VOUCHER_UID).publish({ documentId });
+  },
+
+  /** s328: katalog pro formulář „Prodej v salonu“ — stejný jako na webu (ceny ze Strapi). */
+  async salonCatalog() {
+    return { items: await this._catalog() };
+  },
+
+  /**
+   * s328: voucher prodaný v salonu (terminál / hotově). Zákazník už zaplatil — voucher se
+   * rovnou zveřejní s datePay = dnes, číslo generuje server, cena z katalogu, pak e-mail s PDF
+   * (stejný jako po platbě na webu) a zpráva do Telegramu. Chyba e-mailu voucher nezruší.
+   */
+  async salonSale({ session, body }) {
+    const requestId = String(body?.requestId ?? '');
+    return withLock(`salon:${requestId}`, async () => {
+      const now = Date.now();
+      for (const [k, v] of salonSales) if (now - v.at > SALON_KEEP_MS) salonSales.delete(k);
+
+      const prev = salonSales.get(requestId);
+      if (prev) {
+        if (!prev.mailSent) await this._salonMail(prev, session);
+        return this._salonResult(prev);
+      }
+
+      const check = checkSalonSale(body, await this._catalog());
+      if (!check.ok) {
+        throw new VoucherPaymentError(400, `invalid_${check.field}`, SALON_FIELD_MESSAGE[check.field] || 'Neplatný formulář');
+      }
+      const { item, forName, fromName, email, phone, payMethod } = check.data;
+      const by = String(session?.username || '?');
+      const today = pragueYmd();
+      const idVoucher = await this._newIdVoucher();
+
+      const voucher = await strapi.documents(VOUCHER_UID).create({
+        data: {
+          name: fromName,
+          for: forName,
+          sum: item.price,
+          dateOrder: today,
+          datePay: today,
+          email,
+          phone,
+          serviceName: item.serviceName,
+          deliveryMethod: 'email',
+          idVoucher,
+          paymentStatus: 'manual',
+          commentAdmin: `Prodáno v salonu ${today.split('-').reverse().join('.')} · ${SALON_PAY_METHODS[payMethod]} · ${by}`,
+        },
+      });
+      await strapi.documents(VOUCHER_UID).publish({ documentId: voucher.documentId });
+
+      const sale = {
+        at: now,
+        idVoucher,
+        price: item.price,
+        serviceName: item.serviceName,
+        forName,
+        buyerName: fromName,
+        email,
+        validUntil: validUntilOf(today),
+        mailSent: false,
+        mailError: null,
+      };
+      salonSales.set(requestId, sale);
+      strapi.log.info(`voucher salon: ${idVoucher} · ${item.price} Kč · ${payMethod} · ${by}`);
+
+      void strapi
+        .service('api::booking-engine.booking-notify')
+        .sendTelegram(voucherPaidTelegram(sale, sale.validUntil, { by, payMethod }))
+        .catch((e) => strapi.log.error(`voucher salon: Telegram k voucheru ${idVoucher} neodešel — ${e.message}`));
+
+      await this._salonMail(sale, session);
+      return this._salonResult(sale);
+    });
+  },
+
+  async _salonMail(sale, session) {
+    try {
+      await campaignSvc().sendVoucherConfirmation(
+        {
+          email: sale.email,
+          buyerName: sale.buyerName,
+          recipientName: sale.forName,
+          voucherId: sale.idVoucher,
+          validUntil: sale.validUntil,
+          serviceName: sale.serviceName,
+          attachPdfSum: sale.price,
+        },
+        session
+      );
+      sale.mailSent = true;
+      sale.mailError = null;
+    } catch (e) {
+      strapi.log.error(`voucher salon: e-mail k voucheru ${sale.idVoucher} neodešel — ${e.message}`);
+      sale.mailError = String(e.message || 'E-mail se nepodařilo odeslat').slice(0, 300);
+    }
+  },
+
+  _salonResult(sale) {
+    const { at, ...rest } = sale;
+    return rest;
   },
 
   async checkout({ body, ip }) {

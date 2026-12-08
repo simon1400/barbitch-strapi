@@ -182,3 +182,38 @@ test('Telegram o zaplacení: částka, služba, jména, číslo a platnost; jmé
   assert.match(amount, /voucher na částku/);
   assert.match(amount, /🧪 TEST/);
 });
+
+// s328: prodej voucheru v salonu
+test('checkSalonSale: povinná pole, cena z katalogu, ASCII e-mail, způsob platby', () => {
+  const { checkSalonSale, SALON_NAME_MAX } = core;
+  const ok = { requestId: 'abcDEF12_-', voucherId: 'sluzba-abc', forName: ' Pro Bohyně lidstva (Eva Hradilova) ', fromName: 'Eva', email: 'eva@example.cz', payMethod: 'card', price: 1 };
+  const r = checkSalonSale(ok, catalog);
+  assert.equal(r.ok, true);
+  assert.equal(r.data.item.price, 990);
+  assert.equal(r.data.forName, 'Pro Bohyně lidstva (Eva Hradilova)');
+  assert.equal(r.data.payMethod, 'card');
+  assert.equal(r.data.phone, null);
+  assert.equal(checkSalonSale({ ...ok, forName: 'x'.repeat(80) }, catalog).data.forName.length, SALON_NAME_MAX);
+  const field = (b) => checkSalonSale(b, catalog).field;
+  assert.equal(field({ ...ok, requestId: 'short' }), 'requestId');
+  assert.equal(field({ ...ok, voucherId: 'castka-990' }), 'voucherId');
+  assert.equal(field({ ...ok, forName: ' a ' }), 'forName');
+  assert.equal(field({ ...ok, fromName: '' }), 'fromName');
+  assert.equal(field({ ...ok, email: 'eva@exámple.cz' }), 'email');
+  assert.equal(field({ ...ok, email: 'eva@' }), 'email');
+  assert.equal(field({ ...ok, payMethod: 'bitcoin' }), 'payMethod');
+  assert.equal(field({ ...ok, payMethod: 'toString' }), 'payMethod');
+  assert.equal(checkSalonSale({ ...ok, voucherId: 'castka-1000', payMethod: 'cash' }, catalog).data.item.price, 1000);
+});
+
+test('voucherPaidTelegram: prodej v salonu — nadpis, hotově, kdo prodal', () => {
+  const msg = core.voucherPaidTelegram(
+    { idVoucher: '1', price: 1000, buyerName: 'Eva', forName: 'Jana', test: true },
+    '01.01.2027',
+    { by: 'Marie <x>', payMethod: 'cash' }
+  );
+  assert.match(msg, /Voucher prodán v salonu/);
+  assert.ok(!msg.includes('TEST'));
+  assert.match(msg, /💵 <b>1/);
+  assert.ok(msg.includes('🏪 hotově · prodal(a) Marie &lt;x&gt;'));
+});

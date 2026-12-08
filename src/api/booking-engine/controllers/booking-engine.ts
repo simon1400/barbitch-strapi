@@ -141,6 +141,21 @@ export default {
     await handle(ctx, () => voucherPaymentsSvc().adminList({ days: ctx.query.days }));
   },
 
+  // s328: GET /api/engine/admin/vouchers/salon/catalog — co lze prodat v salonu (jako web)
+  async adminSalonVoucherCatalog(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    ctx.set('Cache-Control', 'no-store');
+    await handle(ctx, () => voucherPaymentsSvc().salonCatalog());
+  },
+
+  // s328: POST /api/engine/admin/vouchers/salon — voucher zaplacený v salonu → e-mail s PDF
+  async adminSalonVoucherSale(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, () => voucherPaymentsSvc().salonSale({ session, body: ctx.request.body }));
+  },
+
   // s275: POST /api/engine/admin/voucher-payments/:id/refund — vrátit peníze (jen majitel)
   async adminVoucherPaymentRefund(ctx) {
     const session = requireOwner(ctx);
