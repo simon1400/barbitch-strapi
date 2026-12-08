@@ -44,6 +44,7 @@ for (const [from, to] of [
 }
 const S = await import(dataUrl(svcJs));
 const svc = S.default;
+const W = await import(dataUrl(toJs('src/utils/works-as-master.ts'))); // s325
 
 // admin-session (настоящий) — ради stripSecret
 const JWT_URL = dataUrl(toJs('src/utils/admin-jwt.ts').replace(/from 'crypto'/, "from 'node:crypto'"));
@@ -1720,16 +1721,35 @@ test('s249 normalizeBasic: alsoMaster — только у управляющей
   assert.deepEqual(on.changes, [{ key: 'alsoMaster', from: false, to: true }]);
   assert.deepEqual(S.normalizeBasic({ alsoMaster: false }, mgr, '2026-10-12').changes, [], 'NULL = false');
   assert.throws(() => S.normalizeBasic({ alsoMaster: 'ano' }, mgr, '2026-10-12'), (e) => e.code === 'bad_field');
-  assert.throws(() => S.normalizeBasic({ alsoMaster: true }, { position: 'administrator' }, '2026-10-12'), (e) => e.code === 'also_master_manager_only' && e.status === 409);
-  assert.throws(() => S.normalizeBasic({ alsoMaster: true }, { position: 'master' }, '2026-10-12'), (e) => e.code === 'also_master_manager_only');
-  assert.throws(() => S.normalizeBasic({ position: 'administrator', alsoMaster: true }, mgr, '2026-10-12'), (e) => e.code === 'also_master_manager_only');
+  assert.throws(() => S.normalizeBasic({ alsoMaster: true }, { position: 'master' }, '2026-10-12'), (e) => e.code === 'also_master_manager_only' && e.status === 409);
+  assert.throws(() => S.normalizeBasic({ position: 'master', alsoMaster: true }, mgr, '2026-10-12'), (e) => e.code === 'also_master_manager_only');
   assert.deepEqual(S.normalizeBasic({ position: 'manager', alsoMaster: true }, { position: 'administrator' }, '2026-10-12').patch, {
     position: 'manager',
     alsoMaster: true,
   });
-  const off = S.normalizeBasic({ position: 'administrator' }, { position: 'manager', alsoMaster: true }, '2026-10-12');
+  const off = S.normalizeBasic({ position: 'master' }, { position: 'manager', alsoMaster: true }, '2026-10-12');
   assert.equal(off.patch.alsoMaster, false, 'флаг у другой должности не остаётся');
   assert.ok(off.changes.some((c) => c.key === 'alsoMaster' && c.from === true && c.to === false));
+});
+
+test('s325 normalizeBasic: администратор тоже может принимать клиенток', () => {
+  const today = '2026-12-08';
+  assert.deepEqual(S.normalizeBasic({ alsoMaster: true }, { position: 'administrator' }, today).patch, { alsoMaster: true });
+  // мастер → администратор + флаг одним сохранением: мастером быть не перестаёт
+  const sw = S.normalizeBasic({ position: 'administrator', alsoMaster: true }, { position: 'master', alsoMaster: null }, today);
+  assert.deepEqual(sw.patch, { position: 'administrator', alsoMaster: true });
+  assert.equal(W.worksAsMaster({ position: 'master' }), true);
+  assert.equal(W.worksAsMaster({ position: 'administrator', ...sw.patch }), true);
+  // управляющая-мастер → администратор: флаг остаётся
+  const keep = S.normalizeBasic({ position: 'administrator' }, { position: 'manager', alsoMaster: true }, today);
+  assert.equal('alsoMaster' in keep.patch, false);
+  // администратор-мастер → мастер: флаг снимается (у мастера он не нужен)
+  const toMaster = S.normalizeBasic({ position: 'master' }, { position: 'administrator', alsoMaster: true }, today);
+  assert.equal(toMaster.patch.alsoMaster, false);
+  // администратору-мастеру, как управляющей, нужны и ставка, и доля
+  const rates = [{ typeWork: 'hourly', rate: 0, hourlyRate: 200, from: '2026-01-01', to: null }];
+  assert.equal(S.rateReady({ position: 'administrator', alsoMaster: true, rates }, today), false, 'без доли');
+  assert.equal(S.rateReady({ position: 'administrator', alsoMaster: true, rates, ratePercent: 40 }, today), true);
 });
 
 test('s249 rateReady / missingFlags: управляющей-мастеру нужны и оклад, и доля', () => {
@@ -1787,13 +1807,8 @@ test('s249 карточка: флаг включается и выключает
   assert.equal(st.pub(P.mariia).alsoMaster, false);
 });
 
-test('s249 карточка: администратору флаг не поставить; новая колонка выдаётся, если ключа не было', async () => {
+test('s249/s325 карточка: администратору флаг ставится; новая колонка выдаётся, если ключа не было', async () => {
   const st = makeStrapi();
-  await expectErr(
-    () => svc.patch({ session: OWNER, id: P.olga, body: { section: 'basic', base: st.draft(P.olga).updatedAt, data: { alsoMaster: true } }, now: NOW }),
-    409,
-    'also_master_manager_only'
-  );
   // администратор → управляющая-мастер одним действием: ключ колонки = documentId
   const r = await svc.patch({
     session: OWNER,
@@ -1803,4 +1818,15 @@ test('s249 карточка: администратору флаг не пост
   });
   assert.equal(r.booking.noonaEmployeeId, P.newbie);
   assert.equal(r.booking.calendarOrder, 6);
+  // s325: администратору (Olga) флаг ставится — колонка календаря (место у неё уже было — сохраняется)
+  const o = await svc.patch({
+    session: OWNER,
+    id: P.olga,
+    body: { section: 'basic', base: st.draft(P.olga).updatedAt, data: { alsoMaster: true } },
+    now: NOW,
+  });
+  assert.equal(o.alsoMaster, true);
+  assert.equal(o.position, 'administrator');
+  assert.ok(o.booking.noonaEmployeeId);
+  assert.ok(o.booking.calendarOrder > 0);
 });

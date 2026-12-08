@@ -31,7 +31,7 @@ for (const position of ['master', 'manager', 'administrator', null]) {
 
 test('предикат = фильтр = зеркало админки на всех сочетаниях', () => {
   for (const row of CASES) {
-    const want = row.position === 'master' || (row.position === 'manager' && row.alsoMaster === true);
+    const want = row.position === 'master' || (['manager', 'administrator'].includes(row.position) && row.alsoMaster === true); // s325: и администратор
     assert.equal(W.worksAsMaster(row), want, JSON.stringify(row));
     assert.equal(match(row, W.WORKS_AS_MASTER_FILTER), want, `filter ${JSON.stringify(row)}`);
     assert.equal(A.worksAsMaster(row), want, `admin ${JSON.stringify(row)}`);

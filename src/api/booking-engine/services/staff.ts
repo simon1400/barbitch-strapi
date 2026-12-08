@@ -52,7 +52,7 @@ import {
   storePrivateFile,
 } from '../../../utils/private-files';
 import { minToHHMM, pragueDateOf, pragueMinOf } from './slots-core';
-import { WORKS_AS_MASTER_FILTER, worksAsMaster } from '../../../utils/works-as-master';
+import { WORKS_AS_MASTER_FILTER, canAlsoBeMaster, worksAsMaster } from '../../../utils/works-as-master';
 
 const PERSONAL_UID = 'api::personal.personal';
 const ADMIN_UID = 'api::admin-user.admin-user';
@@ -332,15 +332,16 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
     if (!hasOwn(POSITIONS, v)) throw new StaffError(400, 'bad_position', 'Неизвестная должность');
     patch.position = v;
   }
-  // «Работает и мастером» (s249) — только у управляющей; смена должности флаг снимает
+  // «Работает и мастером» (s249) — у управляющей и (s325) администратора; смена должности
+  // на ту, где флага не бывает, его снимает
   const positionAfter = hasOwn(patch, 'position') ? patch.position : current?.position;
   if (keys.includes('alsoMaster')) {
     if (typeof data.alsoMaster !== 'boolean') throw new StaffError(400, 'bad_field', 'Работает и мастером — да или нет');
-    if (data.alsoMaster && positionAfter !== 'manager') {
-      throw new StaffError(409, 'also_master_manager_only', 'Работать и мастером может только управляющая');
+    if (data.alsoMaster && !canAlsoBeMaster(positionAfter)) {
+      throw new StaffError(409, 'also_master_manager_only', 'Работать и мастером может только управляющая или администратор');
     }
     patch.alsoMaster = data.alsoMaster;
-  } else if (positionAfter !== 'manager' && current?.alsoMaster === true) {
+  } else if (!canAlsoBeMaster(positionAfter) && current?.alsoMaster === true) {
     patch.alsoMaster = false;
   }
   if (keys.includes('tier')) {

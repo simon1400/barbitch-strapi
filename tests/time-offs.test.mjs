@@ -192,7 +192,9 @@ test('needsBlocks: только активный мастер с Noona-id', () =
   assert.equal(T.needsBlocks({ ...PERSONALS[MASTER], noonaEmployeeId: '  ' }), false);
   // s249: управляющая, которая принимает клиенток, — как мастер
   assert.equal(T.needsBlocks({ ...PERSONALS[MANAGER], alsoMaster: true }), true);
-  assert.equal(T.needsBlocks({ ...PERSONALS[ADMIN], noonaEmployeeId: 'X', alsoMaster: true }), false, 'флаг у другой должности не действует');
+  // s325: и администратор-совместитель
+  assert.equal(T.needsBlocks({ ...PERSONALS[ADMIN], noonaEmployeeId: 'X', alsoMaster: true }), true, 'администратор с флагом — как мастер');
+  assert.equal(T.needsBlocks({ ...PERSONALS[ADMIN], noonaEmployeeId: 'X' }), false, 'администратор без флага — нет');
 });
 
 test('blockWindow: часы салона, без строки/закрыто — 10:00–19:00', () => {

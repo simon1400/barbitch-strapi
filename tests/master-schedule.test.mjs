@@ -546,5 +546,7 @@ test('s249 isPlannedMaster: управляющая с alsoMaster — с план
   assert.equal(M.isPlannedMaster({ ...base, position: 'manager' }), false);
   assert.equal(M.isPlannedMaster({ ...base, position: 'manager', alsoMaster: true }), true);
   assert.equal(M.isPlannedMaster({ ...base, position: 'manager', alsoMaster: true, isActive: false }), false);
-  assert.equal(M.isPlannedMaster({ ...base, position: 'administrator', alsoMaster: true }), false);
+  // s325: администратор с флагом — совместитель, тоже с планом; без флага — нет
+  assert.equal(M.isPlannedMaster({ ...base, position: 'administrator', alsoMaster: true }), true);
+  assert.equal(M.isPlannedMaster({ ...base, position: 'administrator' }), false);
 });
