@@ -21,24 +21,51 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/;
 
-// ── s329: tištěný voucher (PAPER_VOUCHER_PROMPT.md) ─────────────────────────────────
-// Doplatky — musí sedět s client/src/lib/vouchers.ts (hlídá test). Nominál (`sum`, `price`)
-// se nemění nikdy: doplatek je zvláštní pole a zvláštní výnos (doprava / materiál).
-export const PICKUP_SURCHARGE = 30;
-export const PACKETA_SURCHARGE = 100;
-export const DELIVERY_METHODS = ['email', 'pickup', 'packeta', 'handover'] as const;
+// ── s329 / s331: tištěný voucher (PAPER_VOUCHER_PROMPT.md, PAPER_VOUCHER_V2_PROMPT.md) ──────────
+// Forma (e-mail | tištěný) a doprava tištěného jsou dvě volby. Doplatek = tisk + doprava; nominál
+// (`sum`, `price`) se nemění nikdy: doplatek je zvláštní pole a zvláštní výnos.
+// Ceny = tarify 12/2026 — musí sedět s client/src/lib/vouchers.ts (hlídá test). Server počítá sám.
+/** Tisk na růžový papír a obálka DL. */
+export const PAPER_FEE = 30;
+/** Doprava tištěného voucheru. Zásilkovna = tarif jednorázového odeslání (po smlouvě změní majitel). */
+export const DELIVERY_FEE = {
+  pickup: 0,
+  handover: 0,
+  post: 36,
+  post_registered: 88,
+  packeta: 89,
+} as const;
+export const VOUCHER_FORMS = ['email', 'paper'] as const;
+export type VoucherForm = (typeof VOUCHER_FORMS)[number];
+/**
+ * `deliveryMethod` voucheru: `email` = forma e-mail; ostatní = tištěný + způsob předání.
+ * Etapa A: pickup | packeta | handover (stejné hodnoty platí dál), s331: + post | post_registered.
+ */
+export const DELIVERY_METHODS = ['email', 'pickup', 'post', 'post_registered', 'packeta', 'handover'] as const;
 export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
-/** Co jde vybrat na webu (handover = „předáno hned“ existuje jen v salonu). */
-export const WEB_DELIVERY_METHODS: DeliveryMethod[] = ['email', 'pickup', 'packeta'];
+export type PaperDelivery = Exclude<DeliveryMethod, 'email'>;
+/** Doprava tištěného na webu (handover = „předáno hned“ existuje jen v salonu). */
+export const WEB_DELIVERY_METHODS: PaperDelivery[] = ['pickup', 'post', 'post_registered', 'packeta'];
+export const SALON_DELIVERY_METHODS: PaperDelivery[] = ['handover', 'pickup', 'post', 'post_registered', 'packeta'];
+/** Česká pošta — adresa povinná. */
+export const POSTAL_DELIVERY: PaperDelivery[] = ['post', 'post_registered'];
+/** Odesílané (krok „Odesláno“): pošta i Zásilkovna. */
+export const SHIPPED_DELIVERY: PaperDelivery[] = ['post', 'post_registered', 'packeta'];
+/** Číslo zásilky povinné u „Odesláno“ (obyčejné psaní žádné nemá). */
+export const TRACKED_DELIVERY: PaperDelivery[] = ['post_registered', 'packeta'];
 export const DELIVERY_SURCHARGE: Record<DeliveryMethod, number> = {
   email: 0,
-  pickup: PICKUP_SURCHARGE,
-  packeta: PACKETA_SURCHARGE,
-  handover: PICKUP_SURCHARGE,
+  pickup: PAPER_FEE + DELIVERY_FEE.pickup,
+  post: PAPER_FEE + DELIVERY_FEE.post,
+  post_registered: PAPER_FEE + DELIVERY_FEE.post_registered,
+  packeta: PAPER_FEE + DELIVERY_FEE.packeta,
+  handover: PAPER_FEE + DELIVERY_FEE.handover,
 };
 export const DELIVERY_LABEL: Record<DeliveryMethod, string> = {
   email: 'e-mailem (PDF)',
   pickup: 'tištěný · vyzvednutí v salonu',
+  post: 'tištěný · Česká pošta, obyčejné psaní',
+  post_registered: 'tištěný · Česká pošta, doporučeně',
   packeta: 'tištěný · Zásilkovna',
   handover: 'tištěný · předán hned v salonu',
 };
@@ -46,8 +73,28 @@ export const isDeliveryMethod = (v: unknown): v is DeliveryMethod =>
   (DELIVERY_METHODS as readonly string[]).includes(String(v));
 /** Tištěný voucher — PDF e-mailem nedostane nikdy (invariant 3). Prázdné = staré vouchery = e-mail. */
 export const isPaperDelivery = (v: unknown) => isDeliveryMethod(v) && v !== 'email';
+export const isPostal = (v: unknown) => (POSTAL_DELIVERY as string[]).includes(String(v));
 /** Částka platby = nominál + doplatek (to jde do Comgate a to se ověřuje). */
 export const chargedOf = (p: { price: number; surcharge?: number | null }) => Number(p.price) + (Number(p.surcharge) || 0);
+
+/**
+ * Rozpad doplatku na tisk a dopravu. Nové vouchery mají `paperFee`/`deliveryFee` uložené; zakázky
+ * etapy A (jen `surcharge`) se čtou tak, že prvních 30 Kč je tisk a zbytek doprava.
+ */
+export const surchargeSplit = (v: {
+  deliveryMethod?: string | null;
+  surcharge?: number | null;
+  paperFee?: number | null;
+  deliveryFee?: number | null;
+}) => {
+  const surcharge = Number(v.surcharge) || 0;
+  if (v.paperFee !== null && v.paperFee !== undefined) {
+    return { paperFee: Number(v.paperFee) || 0, deliveryFee: Number(v.deliveryFee) || 0 };
+  }
+  if (!isPaperDelivery(v.deliveryMethod) || surcharge <= 0) return { paperFee: 0, deliveryFee: 0 };
+  const paperFee = Math.min(PAPER_FEE, surcharge);
+  return { paperFee, deliveryFee: surcharge - paperFee };
+};
 
 export interface PickupPoint {
   id: string;
@@ -58,7 +105,7 @@ export interface PickupPoint {
   country: 'cz';
 }
 
-/** Výdejní místo / Z-BOX: z widgetu (etapa B) nebo ručně v salonu. Jen ČR. */
+/** Výdejní místo / Z-BOX: z widgetu Packeta nebo ručně v salonu. Jen ČR. */
 export const checkPickupPoint = (v: any): PickupPoint | null => {
   if (!v || typeof v !== 'object') return null;
   const id = text(v.id, 20);
@@ -73,43 +120,107 @@ export const checkPickupPoint = (v: any): PickupPoint | null => {
 export const pickupPointLine = (p: Partial<PickupPoint> | null | undefined) =>
   p ? [p.name, p.street, [p.zip, p.city].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') : '';
 
+export interface PostalAddress {
+  street: string;
+  city: string;
+  /** „602 00“ */
+  zip: string;
+}
+/** PSČ: 5 číslic (mezera libovolně) → „602 00“; jinak null. */
+export const normalizeZip = (v: unknown) => {
+  const d = String(v ?? '').replace(/\s+/g, '');
+  return /^\d{5}$/.test(d) ? `${d.slice(0, 3)} ${d.slice(3)}` : null;
+};
+/** Adresa adresáta jedním řádkem (Telegram, admin, e-mail). */
+export const addressLine = (a: { addressStreet?: string | null; addressCity?: string | null; addressZip?: string | null } | null | undefined) =>
+  a ? [a.addressStreet, [a.addressZip, a.addressCity].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') : '';
+
 /** Telefon pro Zásilkovnu: aspoň 9 číslic. */
 const checkPhone = (v: unknown) => {
   const phone = text(v, 30);
   return phone.replace(/\D/g, '').length >= 9 ? phone : null;
 };
-/** Jméno a příjmení příjemce zásilky (podle něj se vydává — není to `for` na voucheru). */
+/** Jméno a příjmení adresáta / příjemce (podle něj se doručuje / vydává — není to `for` na voucheru). */
 const checkRecipient = (v: unknown) => {
   const name = text(v, 80);
   return name.length >= 3 && name.includes(' ') ? name : null;
 };
 
 interface DeliveryData {
+  form: VoucherForm;
   delivery: DeliveryMethod;
+  /** Celý doplatek = paperFee + deliveryFee. */
   surcharge: number;
+  paperFee: number;
+  deliveryFee: number;
   recipientName: string | null;
   pickupPoint: PickupPoint | null;
+  address: PostalAddress | null;
 }
-type DeliveryField = 'delivery' | 'recipientName' | 'phone' | 'pickupPoint';
+type DeliveryField =
+  | 'form'
+  | 'delivery'
+  | 'recipientName'
+  | 'addressStreet'
+  | 'addressCity'
+  | 'addressZip'
+  | 'phone'
+  | 'pickupPoint';
 
+const emptyStr = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
+
+/**
+ * Forma + doprava z formuláře. `form` chybí (web etapy A, starý admin) → podle `delivery`:
+ * prázdné / `email` = e-mail, jinak tištěný. S `form: 'email'` nesmí přijít doprava.
+ */
 const checkDelivery = (
   b: any,
-  allowed: readonly DeliveryMethod[],
+  allowed: readonly PaperDelivery[],
   packetaEnabled: boolean
 ): { ok: true; data: DeliveryData; phone: string | null } | { ok: false; field: DeliveryField } => {
-  const raw = b.delivery === undefined || b.delivery === null || b.delivery === '' ? 'email' : String(b.delivery);
-  if (!isDeliveryMethod(raw) || !allowed.includes(raw)) return { ok: false, field: 'delivery' };
-  if (raw !== 'packeta') {
-    return { ok: true, data: { delivery: raw, surcharge: DELIVERY_SURCHARGE[raw], recipientName: null, pickupPoint: null }, phone: null };
+  let delivery: string;
+  if (emptyStr(b.form)) {
+    delivery = emptyStr(b.delivery) ? 'email' : String(b.delivery);
+  } else if (b.form === 'email') {
+    if (!emptyStr(b.delivery) && b.delivery !== 'email') return { ok: false, field: 'delivery' };
+    delivery = 'email';
+  } else if (b.form === 'paper') {
+    delivery = String(b.delivery ?? '');
+    if (delivery === 'email') return { ok: false, field: 'delivery' };
+  } else {
+    return { ok: false, field: 'form' };
   }
-  if (!packetaEnabled) return { ok: false, field: 'delivery' };
-  const recipientName = checkRecipient(b.recipientName);
-  if (!recipientName) return { ok: false, field: 'recipientName' };
-  const phone = checkPhone(b.phone);
-  if (!phone) return { ok: false, field: 'phone' };
-  const pickupPoint = checkPickupPoint(b.pickupPoint);
-  if (!pickupPoint) return { ok: false, field: 'pickupPoint' };
-  return { ok: true, data: { delivery: 'packeta', surcharge: PACKETA_SURCHARGE, recipientName, pickupPoint }, phone };
+  const none = { recipientName: null, pickupPoint: null, address: null };
+  if (delivery === 'email') {
+    return { ok: true, data: { form: 'email', delivery: 'email', surcharge: 0, paperFee: 0, deliveryFee: 0, ...none }, phone: null };
+  }
+  if (!isDeliveryMethod(delivery) || !(allowed as string[]).includes(delivery)) return { ok: false, field: 'delivery' };
+  const d = delivery as PaperDelivery;
+  const fees = { form: 'paper' as const, delivery: d, surcharge: DELIVERY_SURCHARGE[d], paperFee: PAPER_FEE, deliveryFee: DELIVERY_FEE[d] };
+
+  if (d === 'packeta') {
+    if (!packetaEnabled) return { ok: false, field: 'delivery' };
+    const phone = checkPhone(b.phone);
+    if (!phone) return { ok: false, field: 'phone' };
+    const pickupPoint = checkPickupPoint(b.pickupPoint);
+    if (!pickupPoint) return { ok: false, field: 'pickupPoint' };
+    const recipientName = checkRecipient(b.recipientName);
+    if (!recipientName) return { ok: false, field: 'recipientName' };
+    return { ok: true, data: { ...fees, ...none, recipientName, pickupPoint }, phone };
+  }
+  if (isPostal(d)) {
+    const recipientName = checkRecipient(b.recipientName);
+    if (!recipientName) return { ok: false, field: 'recipientName' };
+    const street = text(b.addressStreet, 120);
+    // „Ulice a číslo popisné“ — i obec bez ulic má číslo („Lhota 12“)
+    if (street.length < 3 || !/\d/.test(street)) return { ok: false, field: 'addressStreet' };
+    const city = text(b.addressCity, 60);
+    if (city.length < 2) return { ok: false, field: 'addressCity' };
+    const zip = normalizeZip(b.addressZip);
+    if (!zip) return { ok: false, field: 'addressZip' };
+    return { ok: true, data: { ...fees, ...none, recipientName, address: { street, city, zip } }, phone: null };
+  }
+  return { ok: true, data: { ...fees, ...none }, phone: null };
 };
 
 /** Zásilkovna na webu jen s klíčem widgetu (etapa B); bez něj server `packeta` odmítne. */
@@ -133,12 +244,13 @@ export const buildCatalog = (serviceVouchers: { id: string; name: string; price:
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export type CheckoutCheck =
-  | { ok: true; data: { item: CatalogItem; forName: string; fromName: string; email: string; phone: string | null } & DeliveryData }
-  | { ok: false; field: 'voucherId' | 'forName' | 'fromName' | 'email' | 'consent' | DeliveryField };
+  | { ok: true; data: { item: CatalogItem; forName: string; email: string; phone: string | null } & DeliveryData }
+  | { ok: false; field: 'voucherId' | 'forName' | 'email' | 'consent' | DeliveryField };
 
 /**
  * Formulář objednávky z webu. Cenu i doplatek bere z katalogu a konstant, nikdy z prohlížeče.
- * Pořadí chyb = pořadí formuláře. Bez `delivery` (starý web) = e-mail.
+ * Pořadí chyb = pořadí formuláře. Bez `form` a `delivery` (starý web) = e-mail.
+ * s331: pole „Od koho“ na webu není — `fromName` se ignoruje (kupujícího zná jen e-mail).
  */
 export const checkCheckout = (body: any, catalog: CatalogItem[], opts: { packetaEnabled?: boolean } = {}): CheckoutCheck => {
   const b = body && typeof body === 'object' ? body : {};
@@ -146,8 +258,6 @@ export const checkCheckout = (body: any, catalog: CatalogItem[], opts: { packeta
   if (!item || !(item.price > 0)) return { ok: false, field: 'voucherId' };
   const forName = text(b.forName, FOR_NAME_MAX);
   if (forName.length < 2) return { ok: false, field: 'forName' };
-  const fromName = text(b.fromName, FROM_NAME_MAX);
-  if (fromName.length < 2) return { ok: false, field: 'fromName' };
   const email = String(b.email ?? '').trim();
   if (email.length > EMAIL_MAX || !EMAIL_RE.test(email)) return { ok: false, field: 'email' };
   const d = checkDelivery(b, WEB_DELIVERY_METHODS, Boolean(opts.packetaEnabled));
@@ -156,7 +266,23 @@ export const checkCheckout = (body: any, catalog: CatalogItem[], opts: { packeta
   const dd = d as { data: DeliveryData; phone: string | null };
   if (b.consent !== true && b.consent !== 'true') return { ok: false, field: 'consent' };
   const phone = dd.phone ?? (text(b.phone, 30) || null);
-  return { ok: true, data: { item, forName, fromName, email, phone, ...dd.data } };
+  return { ok: true, data: { item, forName, email, phone, ...dd.data } };
+};
+
+/**
+ * Jméno kupujícího pro `voucher.name` (povinné pole) a výpisy: zadané jméno (salon), jinak adresát
+ * zásilky, jinak e-mail. Do oslovení v e-mailu jde jen skutečné jméno — viz `greetingName`.
+ */
+export const buyerNameFor = (p: { fromName?: string | null; recipientName?: string | null; email?: string | null }) =>
+  String(p.fromName || '').trim() || String(p.recipientName || '').trim() || String(p.email || '').trim() || '—';
+/**
+ * Oslovení v e-mailu: jen jméno kupujícího — ne e-mail, pomlčka ani adresát zásilky (ten bývá
+ * obdarovaná). Jinak prázdné = neutrální pozdrav.
+ */
+export const greetingName = (name: unknown, recipientName?: unknown) => {
+  const n = String(name ?? '').trim();
+  if (!n || n === '—' || n.includes('@')) return '';
+  return n === String(recipientName ?? '').trim() ? '' : n;
 };
 
 // ── s328: prodej voucheru v salonu (admin, platba terminálem / hotově) ──────────────
@@ -173,6 +299,7 @@ export type SalonSaleCheck =
       data: {
         item: CatalogItem;
         forName: string;
+        /** s331: nepovinné — prázdné = '' */
         fromName: string;
         /** Prázdný jen u `handover` (voucher předán hned, e-maily nejsou potřeba). */
         email: string | null;
@@ -184,9 +311,9 @@ export type SalonSaleCheck =
 
 /**
  * Formulář „Prodej v salonu“. Cena vždy z katalogu (jako web), souhlas s podmínkami se nežádá.
- * s329: čtyři formy — e-mail, tištěný hned (handover), tištěný k vyzvednutí, Zásilkovna (místo
- * zadané ručně). Zásilkovna i v salonu jen se smlouvou = s klíčem (`packetaWebEnabled`), do té doby
- * ji server odmítne (rozhodnutí majitele 08.12: etapa A jen vyzvednutí). E-mail je povinný kromě `handover`.
+ * s331: forma (e-mail | tištěný), u tištěného doprava — předán hned (handover), vyzvedne později,
+ * pošta obyčejně / doporučeně (adresa), Zásilkovna (místo zadané ručně — v salonu i bez klíče widgetu).
+ * E-mail je povinný kromě `handover`; kupující nepovinný.
  */
 export const checkSalonSale = (body: any, catalog: CatalogItem[], opts: { packetaEnabled?: boolean } = {}): SalonSaleCheck => {
   const b = body && typeof body === 'object' ? body : {};
@@ -195,9 +322,10 @@ export const checkSalonSale = (body: any, catalog: CatalogItem[], opts: { packet
   if (!item || !(item.price > 0)) return { ok: false, field: 'voucherId' };
   const forName = text(b.forName, SALON_NAME_MAX);
   if (forName.length < 2) return { ok: false, field: 'forName' };
+  // s331: kupující nepovinný; když je vyplněný, tak aspoň 2 znaky
   const fromName = text(b.fromName, SALON_NAME_MAX);
-  if (fromName.length < 2) return { ok: false, field: 'fromName' };
-  const d = checkDelivery(b, DELIVERY_METHODS, Boolean(opts.packetaEnabled));
+  if (fromName.length === 1) return { ok: false, field: 'fromName' };
+  const d = checkDelivery(b, SALON_DELIVERY_METHODS, Boolean(opts.packetaEnabled));
   // bez strictNullChecks se `ok` jako diskriminant nezúží
   if (d.ok === false) return { ok: false, field: (d as { field: DeliveryField }).field };
   const dd = d as { data: DeliveryData; phone: string | null };
@@ -367,16 +495,18 @@ export const refundBlock = (payment: { paymentStatus: PaymentStatus }, voucher: 
 };
 
 /**
- * s329: kolik vrátit. Do odeslání (Zásilkovna) / vydání (vyzvednutí) celou platbu; potom jen
- * nominál — doplatek za tisk a dopravu propadá (rozhodnutí majitele 08.12.2026).
+ * s329: kolik vrátit. Do odeslání (pošta, Zásilkovna) / vydání (vyzvednutí) celou platbu; potom jen
+ * nominál — doplatek za tisk a dopravu propadá (rozhodnutí majitele 08.12.2026, s331 i pro poštu).
  */
 export const SURCHARGE_KEPT_FROM: FulfillmentStatus[] = ['shipped', 'done'];
 export const refundAmountFor = (
   payment: { price: number; surcharge?: number | null },
-  voucher: { fulfillmentStatus?: string | null } | null
+  /** `shippedAt` — dopis už jednou odešel (i když se po „Odeslat znovu“ zakázka vrátila do „vytištěno“) */
+  voucher: { fulfillmentStatus?: string | null; shippedAt?: string | Date | null } | null
 ) => {
   const surcharge = Number(payment.surcharge) || 0;
-  const keep = surcharge > 0 && SURCHARGE_KEPT_FROM.includes(voucher?.fulfillmentStatus as FulfillmentStatus);
+  const keep =
+    surcharge > 0 && (SURCHARGE_KEPT_FROM.includes(voucher?.fulfillmentStatus as FulfillmentStatus) || Boolean(voucher?.shippedAt));
   return { amount: Number(payment.price) + (keep ? 0 : surcharge), surchargeKept: keep ? surcharge : 0 };
 };
 
@@ -408,14 +538,31 @@ const escTg = (v: unknown) =>
 
 const kcTg = (n: number) => `${n.toLocaleString('cs-CZ')} Kč`;
 
-/** s329: řádek o formě voucheru do Telegramu (u e-mailu žádný — jako dřív). */
-const deliveryTelegram = (p: { deliveryMethod?: string | null; surcharge?: number | null; pickupPoint?: any; recipientName?: string | null }) => {
+/** s329/s331: řádky o formě voucheru do Telegramu (u e-mailu žádné — jako dřív). */
+const deliveryTelegram = (p: {
+  deliveryMethod?: string | null;
+  surcharge?: number | null;
+  paperFee?: number | null;
+  deliveryFee?: number | null;
+  pickupPoint?: any;
+  recipientName?: string | null;
+  addressStreet?: string | null;
+  addressCity?: string | null;
+  addressZip?: string | null;
+}) => {
   if (!isPaperDelivery(p.deliveryMethod)) return [];
   const d = p.deliveryMethod as DeliveryMethod;
-  const head = `${d === 'packeta' ? '📦' : '📮'} <b>${DELIVERY_LABEL[d]}</b> (+${kcTg(Number(p.surcharge) || 0)})`;
-  const point = d === 'packeta' ? [`📍 ${escTg(pickupPointLine(p.pickupPoint))} · pro ${escTg(p.recipientName || '—')}`] : [];
+  const { paperFee, deliveryFee } = surchargeSplit(p);
+  const fees = `tisk +${kcTg(paperFee)}${deliveryFee ? ` · doprava +${kcTg(deliveryFee)}` : ''}`;
+  const head = `${d === 'packeta' ? '📦' : isPostal(d) ? '✉️' : '📮'} <b>${DELIVERY_LABEL[d]}</b> (${fees})`;
+  const where =
+    d === 'packeta'
+      ? [`📍 ${escTg(pickupPointLine(p.pickupPoint))} · pro ${escTg(p.recipientName || '—')}`]
+      : isPostal(d)
+        ? [`📍 ${escTg(p.recipientName || '—')}, ${escTg(addressLine(p) || '—')}`]
+        : [];
   const todo = d === 'handover' ? [] : ['➡️ Vouchery → Tištěné vouchery – k vyřízení'];
-  return [head, ...point, ...todo];
+  return [head, ...where, ...todo];
 };
 
 /** Zpráva do Telegramu salonu po zaplacení. Jména píše zákazník, proto se escapují (parse_mode HTML). */
@@ -429,8 +576,13 @@ export const voucherPaidTelegram = (
     test?: boolean;
     deliveryMethod?: string | null;
     surcharge?: number | null;
+    paperFee?: number | null;
+    deliveryFee?: number | null;
     pickupPoint?: any;
     recipientName?: string | null;
+    addressStreet?: string | null;
+    addressCity?: string | null;
+    addressZip?: string | null;
   },
   validUntil: string,
   /** s328: prodáno v salonu — kdo prodal a jak se platilo (jinak platba kartou na webu). */
@@ -441,7 +593,7 @@ export const voucherPaidTelegram = (
     `${salon?.payMethod === 'cash' ? '💵' : '💳'} <b>${kcTg(Number(p.price))}</b>${
       Number(p.surcharge) > 0 ? ` + ${kcTg(Number(p.surcharge))} doplatek` : ''
     } · ${p.serviceName ? escTg(p.serviceName) : 'voucher na částku'}`,
-    `👤 ${escTg(p.buyerName || '—')} → ${escTg(p.forName || '—')}`,
+    `👤 ${p.buyerName ? `${escTg(p.buyerName)} → ` : 'pro '}${escTg(p.forName || '—')}`,
     `🎟 № ${escTg(p.idVoucher)} · platí do ${escTg(validUntil)}`,
     ...deliveryTelegram(p),
     ...(salon ? [`🏪 ${SALON_PAY_METHODS[salon.payMethod]} · prodal(a) ${escTg(salon.by)}`] : []),
@@ -462,17 +614,26 @@ export const publicStatus = (
   delivery: isDeliveryMethod(p.deliveryMethod) ? p.deliveryMethod : 'email',
 });
 
-// ── s329: fronta tištěných voucherů ─────────────────────────────────────────────────
-// new → printed → ready (vyzvednutí) / shipped (Zásilkovna) → done; cancelled při vrácení peněz.
+// ── s329/s331: fronta tištěných voucherů ────────────────────────────────────────────
+// new → printed → ready (vyzvednutí) / shipped (pošta, Zásilkovna) → done; cancelled při vrácení peněz.
 // Stav se nastaví na `new` až po zaplacení (web: settle → paid; salon: hned). Handover = rovnou done.
+// s331: obyčejné psaní, které nedorazilo: „Odeslat znovu“ (resend) vrátí zakázku do `printed`.
 export const FULFILLMENT_STATUSES = ['new', 'printed', 'ready', 'shipped', 'done', 'cancelled'] as const;
 export type FulfillmentStatus = (typeof FULFILLMENT_STATUSES)[number];
-export const FULFILLMENT_ACTIONS = ['printed', 'ready', 'shipped', 'done'] as const;
+export const FULFILLMENT_ACTIONS = ['printed', 'ready', 'shipped', 'done', 'resend'] as const;
 export type FulfillmentAction = (typeof FULFILLMENT_ACTIONS)[number];
 export const isFulfillmentAction = (v: unknown): v is FulfillmentAction =>
   (FULFILLMENT_ACTIONS as readonly string[]).includes(String(v));
 /** Otevřené zakázky (blok v adminu, „Сегодня“, souhrn). */
 export const FULFILLMENT_OPEN: FulfillmentStatus[] = ['new', 'printed', 'ready', 'shipped'];
+/** Stav po kroku (resend = zpět k odeslání). */
+export const FULFILLMENT_TARGET: Record<FulfillmentAction, FulfillmentStatus> = {
+  printed: 'printed',
+  ready: 'ready',
+  shipped: 'shipped',
+  done: 'done',
+  resend: 'printed',
+};
 
 /**
  * Ze kterých stavů je krok povolen (podmínka podmíněného UPDATE — dvojí kliknutí = jeden přechod).
@@ -484,10 +645,12 @@ export const fulfillmentFrom = (action: FulfillmentAction, delivery: unknown): F
     if (action === 'ready') return ['new', 'printed'];
     if (action === 'done') return ['new', 'printed', 'ready'];
   }
-  if (delivery === 'packeta') {
+  if ((SHIPPED_DELIVERY as string[]).includes(String(delivery))) {
     if (action === 'printed') return ['new'];
     if (action === 'shipped') return ['new', 'printed'];
     if (action === 'done') return ['shipped'];
+    // jen obyčejné psaní (bez sledování): „nedorazilo“ → pošleme znovu zdarma
+    if (action === 'resend' && delivery === 'post') return ['shipped', 'done'];
   }
   return [];
 };
@@ -496,13 +659,26 @@ export const fulfillmentFrom = (action: FulfillmentAction, delivery: unknown): F
 export const FULFILLMENT_MAIL: Partial<Record<FulfillmentAction, 'ready' | 'shipped'>> = { ready: 'ready', shipped: 'shipped' };
 export type FulfillmentMailKind = 'paid' | 'ready' | 'shipped';
 
-/** Číslo zásilky Zásilkovny („Z 123 4567 890“): mezery a pomlčky pryč, velká písmena. */
-export const normalizeTracking = (v: unknown) => {
+/**
+ * Číslo zásilky: mezery a pomlčky pryč, velká písmena. Česká pošta (doporučené psaní) — podací číslo
+ * „RR123456789CZ“ (2 písmena, 9–10 číslic, 1–2 písmena); Zásilkovna — „Z 123 4567 890“.
+ * Obyčejné psaní číslo nemá (null bez chyby řeší volající).
+ */
+export const normalizeTracking = (v: unknown, delivery: unknown = 'packeta') => {
   const t = String(v ?? '').replace(/[\s-]+/g, '').toUpperCase();
+  if (delivery === 'post_registered') return /^[A-Z]{2}\d{9,10}[A-Z]{1,2}$/.test(t) ? t : null;
   return /^[A-Z0-9]{6,20}$/.test(t) ? t : null;
 };
-/** Sledování zásilky (docs.packeta.com/docs/packet-tracking/tracking: /<jazyk>/?id=<číslo>). */
-export const trackingUrl = (tracking: string) => `https://tracking.packeta.com/cs/?id=${encodeURIComponent(tracking)}`;
+/**
+ * Sledování zásilky. Zásilkovna: docs.packeta.com/docs/packet-tracking/tracking (/<jazyk>/?id=<číslo>);
+ * Česká pošta: postaonline.cz/trackandtrace (ověřeno 09.12.2026 — parametr parcelNumbers).
+ */
+export const trackingUrl = (tracking: string, delivery: unknown = 'packeta') =>
+  delivery === 'post_registered'
+    ? `https://www.postaonline.cz/trackandtrace/-/zasilka/cislo?parcelNumbers=${encodeURIComponent(tracking)}`
+    : delivery === 'packeta'
+      ? `https://tracking.packeta.com/cs/?id=${encodeURIComponent(tracking)}`
+      : null;
 
 /** Pracovní dny (po–pá) od zaplacení do dneška — souhrn hlásí zakázky starší 1 pracovního dne. */
 export const businessDaysSince = (fromYmd: string, todayYmd: string) => {

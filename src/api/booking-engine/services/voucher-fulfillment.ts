@@ -6,7 +6,9 @@
  * pro web (platba Comgate) i salon (bez záznamu platby). Stav `new` dostane až zaplacený voucher.
  *
  *   new → printed → ready (vyzvednutí, e-mail 2) → done
- *   new → printed → shipped (Zásilkovna, číslo zásilky, e-mail 3) → done
+ *   new → printed → shipped (pošta / Zásilkovna, e-mail 3) → done
+ *   s331: číslo zásilky povinné u doporučeného psaní a Zásilkovny, obyčejné psaní ho nemá;
+ *   obyčejné psaní, které nedorazilo: resend → printed (zápis do historie), další „Odesláno“ = nový e-mail
  *   handover (předán hned v salonu) = rovnou done; vrácení peněz → cancelled
  *
  * Přechody jdou podmíněným UPDATE (jako `_claim` plateb): dvojí kliknutí = jeden přechod a jeden
@@ -16,17 +18,29 @@
  */
 
 import {
+  addressLine,
   DELIVERY_LABEL,
+  DELIVERY_METHODS,
   FULFILLMENT_MAIL,
   FULFILLMENT_OPEN,
+  FULFILLMENT_TARGET,
   fulfillmentFrom,
+  greetingName,
   isFulfillmentAction,
   isPaperDelivery,
   normalizeTracking,
   pickupPointLine,
+  SHIPPED_DELIVERY,
+  surchargeSplit,
+  TRACKED_DELIVERY,
   trackingUrl,
   validUntilOf,
 } from './voucher-payments-core';
+
+/** Všechny tištěné formy (fronta). */
+const PAPER_METHODS = DELIVERY_METHODS.filter((d) => d !== 'email');
+/** Historie zakázky — posledních N zápisů. */
+const HISTORY_MAX = 30;
 
 const VOUCHER_UID = 'api::voucher.voucher';
 const CLIENT_URL = (process.env.PUBLIC_SITE_URL || 'https://barbitch.cz').replace(/\/+$/, '');
@@ -51,6 +65,7 @@ const ACTION_MESSAGE = {
   ready: 'Voucher už je připravený nebo vydaný — obnovte seznam',
   shipped: 'Voucher už je odeslaný — obnovte seznam',
   done: 'Tento krok teď nejde — obnovte seznam',
+  resend: 'Znovu poslat jde jen u odeslaného obyčejného psaní — obnovte seznam',
 };
 
 const FIELDS = [
@@ -69,8 +84,13 @@ const FIELDS = [
   'paymentStatus',
   'deliveryMethod',
   'surcharge',
+  'paperFee',
+  'deliveryFee',
   'fulfillmentStatus',
   'recipientName',
+  'addressStreet',
+  'addressCity',
+  'addressZip',
   'pickupPoint',
   'trackingNumber',
   'printedAt',
@@ -86,6 +106,7 @@ const FIELDS = [
   'readyMailSentAt',
   'shippedMailSentAt',
   'fulfillmentMailError',
+  'fulfillmentHistory',
   'commentAdmin',
   'createdAt',
 ];
@@ -113,17 +134,21 @@ export const mapPaper = (v, cardPaid: Set<string>) => ({
   sum: Number(v.sum) || 0,
   serviceName: v.serviceName || null,
   forName: v.for || '',
-  buyerName: v.name || '',
+  // s331: `name` je povinné pole (adresát / e-mail, když kupující jméno nedal) — ukázat jen skutečné jméno
+  buyerName: greetingName(v.name, v.recipientName),
   email: v.email || null,
   phone: v.phone || null,
   delivery: v.deliveryMethod,
   surcharge: Number(v.surcharge) || 0,
+  ...surchargeSplit(v),
   status: v.fulfillmentStatus,
   recipientName: v.recipientName || null,
+  address: v.addressStreet ? { street: v.addressStreet, city: v.addressCity || '', zip: v.addressZip || '' } : null,
+  addressLine: addressLine(v),
   pickupPoint: v.pickupPoint || null,
   pickupPointLine: pickupPointLine(v.pickupPoint),
   trackingNumber: v.trackingNumber || null,
-  trackingUrl: v.trackingNumber ? trackingUrl(v.trackingNumber) : null,
+  trackingUrl: v.trackingNumber ? trackingUrl(v.trackingNumber, v.deliveryMethod) : null,
   datePay: ymdOf(v.datePay),
   validUntil: v.datePay ? validUntilOf(ymdOf(v.datePay)) : null,
   source: cardPaid.has(v.documentId) ? 'web' : 'salon',
@@ -139,6 +164,7 @@ export const mapPaper = (v, cardPaid: Set<string>) => ({
   readyMailSentAt: v.readyMailSentAt || null,
   shippedMailSentAt: v.shippedMailSentAt || null,
   mailError: v.fulfillmentMailError || null,
+  history: Array.isArray(v.fulfillmentHistory) ? v.fulfillmentHistory : [],
   paymentStatus: v.paymentStatus || null,
   used: Boolean(v.dateRealized),
   printable: Boolean(v.serviceName) || PRINT_AMOUNTS.includes(Number(v.sum)),
@@ -177,7 +203,7 @@ export default {
     const rows = await strapi.db.query(VOUCHER_UID).findMany({
       where: {
         publishedAt: { $notNull: true },
-        deliveryMethod: { $in: ['pickup', 'packeta', 'handover'] },
+        deliveryMethod: { $in: PAPER_METHODS },
         $or: [
           { fulfillmentStatus: { $in: FULFILLMENT_OPEN } },
           { fulfillmentStatus: 'done', doneAt: { $gte: since } },
@@ -192,7 +218,11 @@ export default {
     return { items: rows.map((r) => mapPaper(r, card)) };
   },
 
-  /** Admin: jeden krok zakázky. `trackingNumber` povinné u „odesláno“. */
+  /**
+   * Admin: jeden krok zakázky. Číslo zásilky povinné u „odesláno“ doporučeně / Zásilkovnou.
+   * `resend` (jen obyčejné psaní): zpět do „vytištěno“ + zápis do historie; e-mail o odeslání
+   * odejde znovu při dalším „Odesláno“.
+   */
   async action({ session, id, action, body }) {
     if (!isFulfillmentAction(action)) throw new FulfillmentError(400, 'invalid_action', 'Neznámý krok');
     const v = await this._find(id);
@@ -202,17 +232,40 @@ export default {
 
     const by = String(session?.username || '?').slice(0, 100);
     const now = new Date();
-    const data: any = { fulfillmentStatus: action, [`${action}At`]: now, [`${action}By`]: by };
+    const to = FULFILLMENT_TARGET[action];
+    const note = String(body?.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const data: any =
+      action === 'resend'
+        ? // shippedAt zůstává (doplatek po prvním odeslání nevracíme), e-mail „odesláno“ půjde znovu
+          { fulfillmentStatus: to, shippedMailSentAt: null, fulfillmentMailError: null }
+        : { fulfillmentStatus: to, [`${action}At`]: now, [`${action}By`]: by };
     if (action === 'shipped') {
-      const tracking = normalizeTracking(body?.trackingNumber);
-      if (!tracking) throw new FulfillmentError(400, 'invalid_trackingNumber', 'Zadejte číslo zásilky ze Zásilkovny');
-      data.trackingNumber = tracking;
+      if (TRACKED_DELIVERY.includes(v.deliveryMethod)) {
+        const tracking = normalizeTracking(body?.trackingNumber, v.deliveryMethod);
+        if (!tracking) {
+          throw new FulfillmentError(
+            400,
+            'invalid_trackingNumber',
+            v.deliveryMethod === 'post_registered'
+              ? 'Zadejte podací číslo z České pošty (např. RR123456789CZ)'
+              : 'Zadejte číslo zásilky ze Zásilkovny'
+          );
+        }
+        data.trackingNumber = tracking;
+      } else {
+        data.trackingNumber = null;
+      }
     }
     // Vytištěno se nezapsalo (zakázka šla rovnou na „připraveno“ / „odesláno“) — doplnit kdy
-    if (action !== 'printed' && !v.printedAt && action !== 'done') {
+    if (!['printed', 'done', 'resend'].includes(action) && !v.printedAt) {
       data.printedAt = now;
       data.printedBy = by;
     }
+    const history = Array.isArray(v.fulfillmentHistory) ? v.fulfillmentHistory : [];
+    data.fulfillmentHistory = [
+      ...history,
+      { at: now.toISOString(), by, action, ...(data.trackingNumber ? { tracking: data.trackingNumber } : {}), ...(note ? { note } : {}) },
+    ].slice(-HISTORY_MAX);
 
     const won = await this._set(v.documentId, data, { fulfillmentStatus: { $in: from } });
     if (!won) throw new FulfillmentError(409, 'stale', ACTION_MESSAGE[action]);
@@ -234,7 +287,7 @@ export default {
         : kind === 'ready'
           ? !v.readyMailSentAt && ['ready', 'done'].includes(v.fulfillmentStatus) && v.deliveryMethod === 'pickup'
           : kind === 'shipped'
-            ? !v.shippedMailSentAt && ['shipped', 'done'].includes(v.fulfillmentStatus) && v.deliveryMethod === 'packeta'
+            ? !v.shippedMailSentAt && ['shipped', 'done'].includes(v.fulfillmentStatus) && SHIPPED_DELIVERY.includes(v.deliveryMethod)
             : false;
     if (!allowed) throw new FulfillmentError(409, 'mail_not_needed', 'Tento e-mail už odešel nebo teď nepatří');
     const r = await this.sendMail(kind, v.documentId);
@@ -282,7 +335,8 @@ export default {
         body: JSON.stringify({
           kind,
           email: v.email,
-          buyerName: v.name || '',
+          // s331: oslovení jen jménem kupujícího ze salonu; web jméno nesbírá → neutrální pozdrav
+          buyerName: greetingName(v.name, v.recipientName),
           forName: v.for || '',
           voucherId: v.idVoucher,
           sum: Number(v.sum) || 0,
@@ -290,11 +344,19 @@ export default {
           delivery: v.deliveryMethod,
           deliveryLabel: DELIVERY_LABEL[v.deliveryMethod] || '',
           surcharge: Number(v.surcharge) || 0,
+          ...surchargeSplit(v),
           validUntil: v.datePay ? validUntilOf(ymdOf(v.datePay)) : '',
           recipientName: v.recipientName || '',
+          address: v.addressStreet ? { street: v.addressStreet, city: v.addressCity || '', zip: v.addressZip || '' } : null,
           pickupPoint: v.pickupPoint || null,
           trackingNumber: v.trackingNumber || '',
-          trackingUrl: v.trackingNumber ? trackingUrl(v.trackingNumber) : '',
+          trackingUrl: (v.trackingNumber && trackingUrl(v.trackingNumber, v.deliveryMethod)) || '',
+          // den odeslání (pošta: „kdyby do 5 pracovních dnů nedorazil…“)
+          shippedDate: v.shippedAt
+            ? new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(v.shippedAt))
+            : '',
+          // obyčejné psaní poslané podruhé (po „Odeslat znovu“)
+          resent: Array.isArray(v.fulfillmentHistory) && v.fulfillmentHistory.some((h) => h?.action === 'resend'),
           salon,
         }),
         signal: AbortSignal.timeout(20_000),

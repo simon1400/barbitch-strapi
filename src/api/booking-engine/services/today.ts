@@ -13,7 +13,7 @@
  */
 
 import { pragueDateOf } from './slots-core';
-import { businessDaysSince } from './voucher-payments-core';
+import { addressLine, businessDaysSince, isDeliveryMethod, pickupPointLine } from './voucher-payments-core';
 
 const SP_UID = 'api::service-provided.service-provided';
 
@@ -157,8 +157,17 @@ export const mapPaperVoucher = (r: any, today: string) => ({
   for: r.forName || '',
   sum: num(r.sum),
   serviceName: r.serviceName || null,
-  delivery: r.delivery === 'packeta' ? 'packeta' : 'pickup',
+  // s331: + post | post_registered; neznámé → pickup (jako dřív)
+  delivery: isDeliveryMethod(r.delivery) && r.delivery !== 'email' ? r.delivery : 'pickup',
   status: r.status === 'printed' ? 'printed' : 'new',
+  recipientName: r.recipientName || null,
+  /** kam: adresa (pošta) / výdejní místo (Zásilkovna); u vyzvednutí prázdné */
+  where:
+    r.delivery === 'packeta'
+      ? pickupPointLine(r.pickupPoint)
+      : r.delivery === 'post' || r.delivery === 'post_registered'
+        ? addressLine(r)
+        : '',
   datePay: r.datePay || null,
   /** pracovní dny od zaplacení — souhrn hlásí > 1 */
   waitDays: r.datePay ? businessDaysSince(r.datePay, today) : 0,
@@ -271,7 +280,7 @@ export default {
         .whereNotNull('vp.mail_sent_at');
     const paperQuery = knex('vouchers')
       .whereNotNull('published_at')
-      .whereIn('delivery_method', ['pickup', 'packeta'])
+      .whereIn('delivery_method', ['pickup', 'post', 'post_registered', 'packeta'])
       .whereIn('fulfillment_status', ['new', 'printed'])
       .select(
         'document_id as documentId',
@@ -282,6 +291,11 @@ export default {
         'service_name as serviceName',
         'delivery_method as delivery',
         'fulfillment_status as status',
+        'recipient_name as recipientName',
+        'address_street as addressStreet',
+        'address_city as addressCity',
+        'address_zip as addressZip',
+        'pickup_point as pickupPoint',
         knex.raw("to_char(date_pay,'YYYY-MM-DD') as \"datePay\""),
       )
       .orderBy('date_pay', 'asc')

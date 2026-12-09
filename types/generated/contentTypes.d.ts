@@ -3717,7 +3717,7 @@ export interface ApiVoucherPaymentVoucherPayment
   extends Struct.CollectionTypeSchema {
   collectionName: 'voucher_payments';
   info: {
-    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275). REST-rout\u016F nen\u00ED: zalo\u017Een\u00ED \u2014 ve\u0159ejn\u00E1 ru\u010Dka POST /api/engine/vouchers/checkout, stav \u2014 push Comgate + ov\u011B\u0159en\u00ED dotazem, seznam a vr\u00E1cen\u00ED pen\u011Bz \u2014 /engine/admin/voucher-payments (veden\u00ED). s329: price = nomin\u00E1l voucheru, surcharge = doplatek za ti\u0161t\u011Bn\u00FD voucher; v Comgate se plat\u00ED price + surcharge. refundAmount = kolik se vr\u00E1tilo (K\u010D).';
+    description: 'Platba d\u00E1rkov\u00E9ho voucheru p\u0159es Comgate (s275). REST-rout\u016F nen\u00ED: zalo\u017Een\u00ED \u2014 ve\u0159ejn\u00E1 ru\u010Dka POST /api/engine/vouchers/checkout, stav \u2014 push Comgate + ov\u011B\u0159en\u00ED dotazem, seznam a vr\u00E1cen\u00ED pen\u011Bz \u2014 /engine/admin/voucher-payments (veden\u00ED). s329: price = nomin\u00E1l voucheru, surcharge = doplatek za ti\u0161t\u011Bn\u00FD voucher; v Comgate se plat\u00ED price + surcharge. refundAmount = kolik se vr\u00E1tilo (K\u010D). s331: surcharge = tisk + doprava (rozpad je na voucheru), buyerName = adres\u00E1t z\u00E1silky (web u\u017E jm\u00E9no kupuj\u00EDc\u00EDho nesb\u00EDr\u00E1).';
     displayName: 'Platby voucher\u016F kartou';
     pluralName: 'voucher-payments';
     singularName: 'voucher-payment';
@@ -3785,7 +3785,7 @@ export interface ApiVoucherPaymentVoucherPayment
 export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
   collectionName: 'vouchers';
   info: {
-    description: 's329 (ti\u0161t\u011Bn\u00FD voucher): deliveryMethod pickup/packeta/handover, surcharge = doplatek (ne nomin\u00E1l, ten je v sum), fulfillment* = fronta k vy\u0159\u00EDzen\u00ED. Pole fronty m\u011Bn\u00ED /engine/admin/vouchers/paper \u2014 ru\u010Dn\u011B v panelu je neupravujte.';
+    description: 's329/s331 (ti\u0161t\u011Bn\u00FD voucher): deliveryMethod email | pickup/post/post_registered/packeta/handover (v\u0161e krom\u011B email = ti\u0161t\u011Bn\u00FD), surcharge = cel\u00FD doplatek (paperFee tisk + deliveryFee doprava; nomin\u00E1l je v sum), address* = adresa pro \u010Ceskou po\u0161tu, fulfillment* = fronta k vy\u0159\u00EDzen\u00ED. Pole fronty m\u011Bn\u00ED /engine/admin/vouchers/paper \u2014 ru\u010Dn\u011B v panelu je neupravujte.';
     displayName: '\u0412\u0430\u0443\u0447\u0435\u0440\u044B';
     pluralName: 'vouchers';
     singularName: 'voucher';
@@ -3794,6 +3794,9 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
     draftAndPublish: true;
   };
   attributes: {
+    addressCity: Schema.Attribute.String;
+    addressStreet: Schema.Attribute.String;
+    addressZip: Schema.Attribute.String;
     comentUser: Schema.Attribute.Text;
     commentAdmin: Schema.Attribute.Text;
     createdAt: Schema.Attribute.DateTime;
@@ -3802,8 +3805,15 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
     dateOrder: Schema.Attribute.Date & Schema.Attribute.Required;
     datePay: Schema.Attribute.Date;
     dateRealized: Schema.Attribute.Date;
+    deliveryFee: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
     deliveryMethod: Schema.Attribute.Enumeration<
-      ['email', 'pickup', 'packeta', 'handover']
+      ['email', 'pickup', 'post', 'post_registered', 'packeta', 'handover']
     > &
       Schema.Attribute.DefaultTo<'email'>;
     doneAt: Schema.Attribute.DateTime;
@@ -3811,6 +3821,7 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
     email: Schema.Attribute.Email;
     for: Schema.Attribute.String;
     fulfillmentCancelledAt: Schema.Attribute.DateTime;
+    fulfillmentHistory: Schema.Attribute.JSON;
     fulfillmentMailError: Schema.Attribute.Text;
     fulfillmentStatus: Schema.Attribute.Enumeration<
       ['new', 'printed', 'ready', 'shipped', 'done', 'cancelled']
@@ -3826,6 +3837,13 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     name: Schema.Attribute.String & Schema.Attribute.Required;
     paidMailSentAt: Schema.Attribute.DateTime;
+    paperFee: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
     paymentStatus: Schema.Attribute.Enumeration<
       ['manual', 'pending', 'paid', 'cancelled', 'refunded']
     > &

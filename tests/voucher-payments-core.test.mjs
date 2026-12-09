@@ -18,11 +18,12 @@ const js = ts.transpileModule(src, {
 }).outputText;
 const core = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
 const {
-  AMOUNT_VOUCHERS, FOR_NAME_MAX, FROM_NAME_MAX, PAYMENT_LABEL, buildCatalog, checkCheckout, comgateConfig, basicAuth,
+  AMOUNT_VOUCHERS, FOR_NAME_MAX, PAYMENT_LABEL, buildCatalog, checkCheckout, comgateConfig, basicAuth,
   createPaymentBody, parseCreateResponse, statusVerdict, nextStatus, fromStatusesFor, checkPush, isExpired,
   refundBlock, refundBody, validUntilOf, publicStatus,
-  PICKUP_SURCHARGE, PACKETA_SURCHARGE, DELIVERY_SURCHARGE, chargedOf, checkSalonSale, checkPickupPoint, pickupPointLine,
+  PAPER_FEE, DELIVERY_FEE, DELIVERY_SURCHARGE, chargedOf, checkSalonSale, checkPickupPoint, pickupPointLine,
   refundAmountFor, fulfillmentFrom, normalizeTracking, businessDaysSince, isPaperDelivery, voucherPaidTelegram, packetaWebEnabled,
+  surchargeSplit, trackingUrl, normalizeZip, buyerNameFor, greetingName, FULFILLMENT_TARGET, addressLine,
 } = core;
 
 const catalog = buildCatalog([{ id: 'sluzba-abc', name: 'Gel lak manikúra', price: 990 }]);
@@ -36,7 +37,6 @@ test('konstanty sedí s webem (client/src/lib/vouchers.ts)', () => {
   const amounts = web.match(/const AMOUNT_VOUCHERS = \[([^\]]*)\]/)[1].match(/\d+/g).map(Number);
   assert.deepEqual(amounts, [...AMOUNT_VOUCHERS]);
   assert.equal(Number(web.match(/FOR_NAME_MAX = (\d+)/)[1]), FOR_NAME_MAX);
-  assert.equal(Number(web.match(/FROM_NAME_MAX = (\d+)/)[1]), FROM_NAME_MAX);
 });
 
 test('katalog: služby ze Strapi + částky, id jako na webu', () => {
@@ -51,7 +51,8 @@ test('formulář: cena z katalogu, ne z prohlížeče; ořez a mezery', () => {
   assert.equal(r.ok, true);
   assert.equal(r.data.item.price, 1000);
   assert.equal(r.data.forName, 'Anna');
-  assert.equal(r.data.fromName, 'Petra Nová');
+  // s331: „Od koho“ web nesbírá — fromName se ignoruje
+  assert.equal(r.data.fromName, undefined);
   assert.equal(r.data.phone, null);
   assert.equal(checkCheckout({ ...form, forName: 'x'.repeat(50) }, catalog).data.forName.length, FOR_NAME_MAX);
   assert.equal(checkCheckout({ ...form, consent: 'true' }, catalog).ok, true);
@@ -61,7 +62,8 @@ test('formulář: první chyba podle pořadí', () => {
   assert.deepEqual(checkCheckout({ ...form, voucherId: 'castka-5' }, catalog), { ok: false, field: 'voucherId' });
   assert.deepEqual(checkCheckout({ ...form, voucherId: 'sluzba-gone' }, catalog), { ok: false, field: 'voucherId' });
   assert.deepEqual(checkCheckout({ ...form, forName: 'A' }, catalog), { ok: false, field: 'forName' });
-  assert.deepEqual(checkCheckout({ ...form, fromName: '' }, catalog), { ok: false, field: 'fromName' });
+  assert.equal(checkCheckout({ ...form, fromName: '' }, catalog).ok, true);
+  assert.equal(checkCheckout({ ...form, fromName: undefined }, catalog).ok, true);
   assert.deepEqual(checkCheckout({ ...form, email: 'petra@' }, catalog), { ok: false, field: 'email' });
   assert.deepEqual(checkCheckout({ ...form, consent: false }, catalog), { ok: false, field: 'consent' });
   assert.equal(checkCheckout(null, catalog).ok, false);
@@ -200,7 +202,9 @@ test('checkSalonSale: povinná pole, cena z katalogu, ASCII e-mail, způsob plat
   assert.equal(field({ ...ok, requestId: 'short' }), 'requestId');
   assert.equal(field({ ...ok, voucherId: 'castka-990' }), 'voucherId');
   assert.equal(field({ ...ok, forName: ' a ' }), 'forName');
-  assert.equal(field({ ...ok, fromName: '' }), 'fromName');
+  // s331: kupující nepovinný, ale ne jedno písmeno
+  assert.equal(checkSalonSale({ ...ok, fromName: '' }, catalog).data.fromName, '');
+  assert.equal(field({ ...ok, fromName: 'E' }), 'fromName');
   assert.equal(field({ ...ok, email: 'eva@exámple.cz' }), 'email');
   assert.equal(field({ ...ok, email: 'eva@' }), 'email');
   assert.equal(field({ ...ok, payMethod: 'bitcoin' }), 'payMethod');
@@ -222,68 +226,137 @@ test('voucherPaidTelegram: prodej v salonu — nadpis, hotově, kdo prodal', () 
 
 // ── s329: tištěný voucher ───────────────────────────────────────────────────────────
 
-test('s329: doplatky sedí s webem (client/src/lib/vouchers.ts)', () => {
+const point = { id: '1234', name: 'Z-BOX Brno, Křenová', street: 'Křenová 1', city: 'Brno', zip: '602 00', country: 'cz' };
+const postAddr = { recipientName: 'Anna Nováková', addressStreet: 'Křenová 16', addressCity: 'Brno', addressZip: '60200' };
+
+test('s331: ceny tisku a dopravy sedí s webem (client/src/lib/vouchers.ts)', () => {
   const web = fs.readFileSync(path.join(root, '../client/src/lib/vouchers.ts'), 'utf8');
-  assert.equal(Number(web.match(/PICKUP_SURCHARGE = (\d+)/)[1]), PICKUP_SURCHARGE);
-  assert.equal(Number(web.match(/PACKETA_SURCHARGE = (\d+)/)[1]), PACKETA_SURCHARGE);
-  assert.equal(PICKUP_SURCHARGE, 30);
-  assert.equal(PACKETA_SURCHARGE, 100);
-  assert.deepEqual(DELIVERY_SURCHARGE, { email: 0, pickup: 30, packeta: 100, handover: 30 });
+  assert.equal(Number(web.match(/PAPER_FEE = (\d+)/)[1]), PAPER_FEE);
+  const block = web.match(/DELIVERY_FEE[^=]*= \{([^}]*)\}/)[1];
+  const webFees = Object.fromEntries([...block.matchAll(/(\w+): (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.deepEqual(webFees, { pickup: 0, post: 36, post_registered: 88, packeta: 89 });
+  for (const [k, v] of Object.entries(webFees)) assert.equal(DELIVERY_FEE[k], v, k);
+  assert.equal(PAPER_FEE, 30);
+  assert.deepEqual(DELIVERY_SURCHARGE, { email: 0, pickup: 30, post: 66, post_registered: 118, packeta: 119, handover: 30 });
 });
 
-test('s329: objednávka z webu — forma doručení a doplatek ze serveru, ne z prohlížeče', () => {
-  const old = checkCheckout(form, catalog);
-  assert.equal(old.ok, true);
-  assert.equal(old.data.delivery, 'email');
-  assert.equal(old.data.surcharge, 0);
-  const pick = checkCheckout({ ...form, delivery: 'pickup', surcharge: 0, price: 1 }, catalog);
-  assert.equal(pick.ok, true);
-  assert.equal(pick.data.delivery, 'pickup');
-  assert.equal(pick.data.surcharge, 30);
-  assert.equal(pick.data.item.price, 1000);
-  assert.equal(pick.data.pickupPoint, null);
-  // handover jen v salonu, neznámá forma = chyba
-  assert.deepEqual(checkCheckout({ ...form, delivery: 'handover' }, catalog), { ok: false, field: 'delivery' });
-  assert.deepEqual(checkCheckout({ ...form, delivery: 'posta' }, catalog), { ok: false, field: 'delivery' });
+test('s331: web — všechny kombinace forma × doprava: částka ze serveru, rozpad tisk / doprava', () => {
+  const pk = { packetaEnabled: true };
+  const cases = [
+    [{ form: 'email' }, 'email', 0, 0, 0],
+    [{ form: 'paper', delivery: 'pickup' }, 'pickup', 30, 30, 0],
+    [{ form: 'paper', delivery: 'post', ...postAddr }, 'post', 66, 30, 36],
+    [{ form: 'paper', delivery: 'post_registered', ...postAddr }, 'post_registered', 118, 30, 88],
+    [{ form: 'paper', delivery: 'packeta', recipientName: 'Petra Nová', phone: '+420 777 123 456', pickupPoint: point }, 'packeta', 119, 30, 89],
+  ];
+  for (const [extra, delivery, surcharge, paperFee, deliveryFee] of cases) {
+    const r = checkCheckout({ ...form, ...extra, surcharge: 1, paperFee: 0, price: 1 }, catalog, pk);
+    assert.equal(r.ok, true, delivery);
+    assert.equal(r.data.delivery, delivery);
+    assert.equal(r.data.form, delivery === 'email' ? 'email' : 'paper');
+    assert.deepEqual([r.data.surcharge, r.data.paperFee, r.data.deliveryFee], [surcharge, paperFee, deliveryFee], delivery);
+    assert.equal(r.data.item.price, 1000);
+    assert.equal(chargedOf({ price: r.data.item.price, surcharge: r.data.surcharge }), 1000 + surcharge);
+  }
+  const post = checkCheckout({ ...form, form: 'paper', delivery: 'post', ...postAddr, addressZip: ' 602 00 ' }, catalog);
+  assert.deepEqual(post.data.address, { street: 'Křenová 16', city: 'Brno', zip: '602 00' });
+  assert.equal(post.data.recipientName, 'Anna Nováková');
+  assert.equal(post.data.pickupPoint, null);
+  // e-mail nemá adresu ani místo
+  const em = checkCheckout({ ...form, form: 'email', ...postAddr }, catalog);
+  assert.deepEqual([em.data.address, em.data.recipientName, em.data.pickupPoint], [null, null, null]);
 });
 
-test('s329: Zásilkovna na webu — bez klíče odmítnuta, s klíčem povinné místo, jméno, telefon', () => {
-  const point = { id: '1234', name: 'Z-BOX Brno, Křenová', street: 'Křenová 1', city: 'Brno', zip: '602 00', country: 'cz' };
-  const full = { ...form, delivery: 'packeta', recipientName: 'Petra Nová', phone: '+420 777 123 456', pickupPoint: point };
-  assert.deepEqual(checkCheckout(full, catalog), { ok: false, field: 'delivery' });
+test('s331: web — odmítnutí: doprava bez tištěné formy, pošta bez adresy, Zásilkovna bez místa / telefonu / klíče', () => {
+  const f = (b, o) => checkCheckout({ ...form, ...b }, catalog, o).field;
+  assert.equal(f({ form: 'email', delivery: 'post' }), 'delivery');
+  assert.equal(f({ form: 'paper' }), 'delivery');
+  assert.equal(f({ form: 'paper', delivery: 'email' }), 'delivery');
+  assert.equal(f({ form: 'paper', delivery: 'handover' }), 'delivery'); // jen salon
+  assert.equal(f({ form: 'paper', delivery: 'posta' }), 'delivery');
+  assert.equal(f({ form: 'fax' }), 'form');
+  assert.equal(f({ form: 'paper', delivery: 'post' }), 'recipientName');
+  assert.equal(f({ form: 'paper', delivery: 'post', ...postAddr, recipientName: 'Anna' }), 'recipientName');
+  assert.equal(f({ form: 'paper', delivery: 'post', ...postAddr, addressStreet: 'Křenová' }), 'addressStreet');
+  assert.equal(f({ form: 'paper', delivery: 'post_registered', ...postAddr, addressCity: ' ' }), 'addressCity');
+  assert.equal(f({ form: 'paper', delivery: 'post', ...postAddr, addressZip: '6020' }), 'addressZip');
+  assert.equal(f({ form: 'paper', delivery: 'post', ...postAddr, addressZip: '602 00 1' }), 'addressZip');
+  const full = { form: 'paper', delivery: 'packeta', recipientName: 'Petra Nová', phone: '+420 777 123 456', pickupPoint: point };
+  assert.equal(f(full), 'delivery'); // bez klíče
   assert.equal(packetaWebEnabled({}), false);
   assert.equal(packetaWebEnabled({ PACKETA_API_KEY: 'abc' }), true);
-  const ok = checkCheckout(full, catalog, { packetaEnabled: true });
-  assert.equal(ok.ok, true);
-  assert.equal(ok.data.surcharge, 100);
-  assert.equal(ok.data.pickupPoint.id, '1234');
-  assert.deepEqual(checkCheckout({ ...full, pickupPoint: null }, catalog, { packetaEnabled: true }), { ok: false, field: 'pickupPoint' });
-  assert.deepEqual(checkCheckout({ ...full, pickupPoint: { ...point, country: 'sk' } }, catalog, { packetaEnabled: true }), { ok: false, field: 'pickupPoint' });
-  assert.deepEqual(checkCheckout({ ...full, recipientName: 'Petra' }, catalog, { packetaEnabled: true }), { ok: false, field: 'recipientName' });
-  assert.deepEqual(checkCheckout({ ...full, phone: '123' }, catalog, { packetaEnabled: true }), { ok: false, field: 'phone' });
+  const pk = { packetaEnabled: true };
+  assert.equal(f({ ...full, pickupPoint: null }, pk), 'pickupPoint');
+  assert.equal(f({ ...full, pickupPoint: { ...point, country: 'sk' } }, pk), 'pickupPoint');
+  assert.equal(f({ ...full, phone: '' }, pk), 'phone');
+  assert.equal(f({ ...full, phone: '123' }, pk), 'phone');
+  assert.equal(f({ ...full, recipientName: 'Petra' }, pk), 'recipientName');
   assert.equal(checkPickupPoint({ id: 'abc', name: 'X Y' }), null);
   assert.equal(pickupPointLine(point), 'Z-BOX Brno, Křenová, Křenová 1, 602 00 Brno');
+  assert.equal(normalizeZip('60200'), '602 00');
+  assert.equal(normalizeZip('602-00'), null);
+  assert.equal(addressLine({ addressStreet: 'Křenová 16', addressCity: 'Brno', addressZip: '602 00' }), 'Křenová 16, 602 00 Brno');
 });
 
-test('s329: prodej v salonu — čtyři formy, e-mail nepovinný jen u „předán hned“', () => {
-  const salon = { requestId: 'abcdefgh12', voucherId: 'castka-500', forName: 'Jana', fromName: 'Petra', email: 'p@x.cz', payMethod: 'cash' };
-  for (const [delivery, surcharge] of [['email', 0], ['pickup', 30], ['handover', 30]]) {
-    const r = checkSalonSale({ ...salon, delivery }, catalog);
-    assert.equal(r.ok, true, delivery);
+test('s331: web etapy A (bez `form`) — e-mail / vyzvednutí za stejnou cenu jako dřív', () => {
+  const old = checkCheckout(form, catalog);
+  assert.deepEqual([old.data.delivery, old.data.surcharge], ['email', 0]);
+  const pick = checkCheckout({ ...form, delivery: 'pickup' }, catalog);
+  assert.deepEqual([pick.data.delivery, pick.data.surcharge, pick.data.paperFee, pick.data.deliveryFee], ['pickup', 30, 30, 0]);
+  assert.equal(checkCheckout({ ...form, delivery: 'handover' }, catalog).field, 'delivery');
+});
+
+test('s331: rozpad doplatku — uložený, nebo u zakázek etapy A dopočítaný', () => {
+  assert.deepEqual(surchargeSplit({ deliveryMethod: 'post', surcharge: 66, paperFee: 30, deliveryFee: 36 }), { paperFee: 30, deliveryFee: 36 });
+  assert.deepEqual(surchargeSplit({ deliveryMethod: 'pickup', surcharge: 30 }), { paperFee: 30, deliveryFee: 0 });
+  assert.deepEqual(surchargeSplit({ deliveryMethod: 'packeta', surcharge: 100 }), { paperFee: 30, deliveryFee: 70 });
+  assert.deepEqual(surchargeSplit({ deliveryMethod: 'email', surcharge: 0 }), { paperFee: 0, deliveryFee: 0 });
+  assert.deepEqual(surchargeSplit({}), { paperFee: 0, deliveryFee: 0 });
+});
+
+test('s331: kupující — web bez jména; oslovení jen skutečným jménem', () => {
+  assert.equal(buyerNameFor({ email: 'a@b.cz' }), 'a@b.cz');
+  assert.equal(buyerNameFor({ recipientName: 'Anna Nová', email: 'a@b.cz' }), 'Anna Nová');
+  assert.equal(buyerNameFor({ fromName: 'Petra', recipientName: 'Anna Nová' }), 'Petra');
+  assert.equal(buyerNameFor({}), '—');
+  assert.equal(greetingName('a@b.cz'), '');
+  assert.equal(greetingName('—'), '');
+  assert.equal(greetingName(null), '');
+  assert.equal(greetingName('Anna Nová', 'Anna Nová'), '');
+  assert.equal(greetingName('Petra', 'Anna Nová'), 'Petra');
+  // Telegram bez kupujícího: žádné „— →“
+  const t = voucherPaidTelegram({ idVoucher: '1', price: 1000, forName: 'Jana' }, '1.6.2027');
+  assert.ok(t.includes('👤 pro Jana'));
+  assert.ok(!t.includes('undefined') && !t.includes('()'));
+});
+
+test('s331: prodej v salonu — handover / vyzvednutí / pošta / Zásilkovna (ručně), e-mail nepovinný jen u „předán hned“', () => {
+  const salon = { requestId: 'abcdefgh12', voucherId: 'castka-500', forName: 'Jana', email: 'p@x.cz', payMethod: 'cash' };
+  const pkBody = { form: 'paper', delivery: 'packeta', recipientName: 'Jana Nová', phone: '777123456', pickupPoint: { id: '9876', name: 'Trafika U nádraží', street: 'Nádražní 1, Brno' } };
+  const cases = [
+    [{ form: 'email' }, 0],
+    [{ form: 'paper', delivery: 'handover' }, 30],
+    [{ form: 'paper', delivery: 'pickup' }, 30],
+    [{ form: 'paper', delivery: 'post', ...postAddr }, 66],
+    [{ form: 'paper', delivery: 'post_registered', ...postAddr }, 118],
+    [pkBody, 119],
+    // starý admin (bez `form`)
+    [{ delivery: 'handover' }, 30],
+  ];
+  for (const [extra, surcharge] of cases) {
+    const r = checkSalonSale({ ...salon, ...extra }, catalog, { packetaEnabled: true });
+    assert.equal(r.ok, true, JSON.stringify(extra));
     assert.equal(r.data.surcharge, surcharge);
     assert.equal(r.data.item.price, 500);
+    assert.equal(r.data.fromName, '');
   }
-  assert.deepEqual(checkSalonSale({ ...salon, delivery: 'pickup', email: '' }, catalog), { ok: false, field: 'email' });
-  const hand = checkSalonSale({ ...salon, delivery: 'handover', email: '' }, catalog);
+  assert.equal(checkSalonSale({ ...salon, form: 'paper', delivery: 'pickup', email: '' }, catalog).field, 'email');
+  assert.equal(checkSalonSale({ ...salon, form: 'paper', delivery: 'post', ...postAddr, email: '' }, catalog).field, 'email');
+  const hand = checkSalonSale({ ...salon, form: 'paper', delivery: 'handover', email: '' }, catalog);
   assert.equal(hand.ok, true);
   assert.equal(hand.data.email, null);
-  // Zásilkovna v salonu jen se smlouvou (klíčem) — místo ručně; bez klíče odmítnuta
-  const pkBody = { ...salon, delivery: 'packeta', recipientName: 'Jana Nová', phone: '777123456', pickupPoint: { id: '9876', name: 'Trafika U nádraží', street: 'Nádražní 1, Brno' } };
-  assert.deepEqual(checkSalonSale(pkBody, catalog), { ok: false, field: 'delivery' });
-  const pk = checkSalonSale(pkBody, catalog, { packetaEnabled: true });
-  assert.equal(pk.ok, true);
-  assert.equal(pk.data.surcharge, 100);
-  assert.deepEqual(checkSalonSale({ ...salon, delivery: 'packeta', recipientName: 'Jana Nová', phone: '777123456' }, catalog, { packetaEnabled: true }), { ok: false, field: 'pickupPoint' });
+  assert.equal(checkSalonSale({ ...salon, form: 'paper', delivery: 'post', email: 'p@x.cz' }, catalog).field, 'recipientName');
+  assert.equal(checkSalonSale({ ...salon, ...pkBody, pickupPoint: null }, catalog, { packetaEnabled: true }).field, 'pickupPoint');
 });
 
 test('s329: Comgate — platí se nominál + doplatek, ověření sedí na celou částku', () => {
@@ -297,6 +370,8 @@ test('s329: Comgate — platí se nominál + doplatek, ověření sedí na celou
   assert.equal(statusVerdict(okStatus, payment).action, 'paid');
   assert.equal(publicStatus({ paymentStatus: 'paid', price: 1000, surcharge: 30, catalogId: 'castka-1000', deliveryMethod: 'pickup' }, 'm').price, 1030);
   assert.equal(publicStatus({ paymentStatus: 'paid', price: 1000, surcharge: 30, catalogId: 'castka-1000', deliveryMethod: 'pickup' }, 'm').delivery, 'pickup');
+  assert.equal(publicStatus({ paymentStatus: 'paid', price: 1000, surcharge: 118, catalogId: 'castka-1000', deliveryMethod: 'post_registered' }, 'm').delivery, 'post_registered');
+  assert.equal(publicStatus({ paymentStatus: 'paid', price: 1000, surcharge: 118, catalogId: 'castka-1000', deliveryMethod: 'post_registered' }, 'm').price, 1118);
 });
 
 test('s329: vrácení — do odeslání / vydání celá platba, potom jen nominál', () => {
@@ -309,6 +384,11 @@ test('s329: vrácení — do odeslání / vydání celá platba, potom jen nomin
   assert.equal(refundBody(p).amount, 110000);
   assert.equal(refundBody(p, 1000).amount, 100000);
   assert.equal(refundBody(payment).amount, 100000);
+  // s331: pošta — po prvním odeslání jen nominál, i když se po „Odeslat znovu“ vrátila do „vytištěno“
+  const post = { ...payment, paymentStatus: 'paid', surcharge: 66 };
+  assert.deepEqual(refundAmountFor(post, { fulfillmentStatus: 'printed' }), { amount: 1066, surchargeKept: 0 });
+  assert.deepEqual(refundAmountFor(post, { fulfillmentStatus: 'shipped' }), { amount: 1000, surchargeKept: 66 });
+  assert.deepEqual(refundAmountFor(post, { fulfillmentStatus: 'printed', shippedAt: '2026-12-10T10:00:00Z' }), { amount: 1000, surchargeKept: 66 });
 });
 
 test('s329: fronta — kroky podle formy, dvojí přechod nejde', () => {
@@ -325,6 +405,22 @@ test('s329: fronta — kroky podle formy, dvojí přechod nejde', () => {
     // cílový stav nikdy není mezi výchozími → podmíněný UPDATE podruhé nic nezmění
     assert.ok(!fulfillmentFrom(a, 'pickup').includes(a) && !fulfillmentFrom(a, 'packeta').includes(a));
   }
+  // s331: pošta — odeslání (obyčejné i doporučené), „Odeslat znovu“ jen obyčejné psaní
+  for (const d of ['post', 'post_registered']) {
+    assert.deepEqual(fulfillmentFrom('shipped', d), ['new', 'printed']);
+    assert.deepEqual(fulfillmentFrom('done', d), ['shipped']);
+    assert.deepEqual(fulfillmentFrom('ready', d), []);
+  }
+  assert.deepEqual(fulfillmentFrom('resend', 'post'), ['shipped', 'done']);
+  for (const d of ['post_registered', 'packeta', 'pickup', 'handover', 'email']) assert.deepEqual(fulfillmentFrom('resend', d), [], d);
+  assert.equal(FULFILLMENT_TARGET.resend, 'printed');
+  assert.ok(!fulfillmentFrom('resend', 'post').includes(FULFILLMENT_TARGET.resend));
+  assert.equal(normalizeTracking('rr 123 456 789 cz', 'post_registered'), 'RR123456789CZ');
+  assert.equal(normalizeTracking('Z1234567890', 'post_registered'), null);
+  assert.equal(normalizeTracking('RR12345CZ', 'post_registered'), null);
+  assert.equal(trackingUrl('RR123456789CZ', 'post_registered'), 'https://www.postaonline.cz/trackandtrace/-/zasilka/cislo?parcelNumbers=RR123456789CZ');
+  assert.equal(trackingUrl('Z1234567890', 'packeta'), 'https://tracking.packeta.com/cs/?id=Z1234567890');
+  assert.equal(trackingUrl('X', 'post'), null);
   assert.equal(normalizeTracking('Z 123 4567 890'), 'Z1234567890');
   assert.equal(normalizeTracking(''), null);
   assert.equal(isPaperDelivery('pickup'), true);
@@ -344,8 +440,16 @@ test('s329: Telegram — forma a doplatek u tištěného, e-mail beze změny', (
     '1.6.2027'
   );
   assert.match(t, /\+ 100 Kč doplatek/);
+  assert.match(t, /tisk \+30 Kč · doprava \+70 Kč/);
   assert.match(t, /Zásilkovna/);
   assert.match(t, /Z-BOX &lt;b&gt;/);
+  const p = voucherPaidTelegram(
+    { idVoucher: '1', price: 1000, surcharge: 118, paperFee: 30, deliveryFee: 88, deliveryMethod: 'post_registered', recipientName: 'Anna Nová', addressStreet: 'Křenová 16', addressCity: 'Brno', addressZip: '602 00' },
+    '1.6.2027'
+  );
+  assert.match(p, /Česká pošta, doporučeně/);
+  assert.ok(p.includes('📍 Anna Nová, Křenová 16, 602 00 Brno'));
+  assert.match(p, /doprava \+88 Kč/);
   const e = voucherPaidTelegram({ idVoucher: '1', price: 1000 }, '1.6.2027');
   assert.doesNotMatch(e, /doplatek|tištěný/);
 });

@@ -5,7 +5,7 @@
     "singularName": "voucher",
     "pluralName": "vouchers",
     "displayName": "Ваучеры",
-    "description": "s329 (tištěný voucher): deliveryMethod pickup/packeta/handover, surcharge = doplatek (ne nominál, ten je v sum), fulfillment* = fronta k vyřízení. Pole fronty mění /engine/admin/vouchers/paper — ručně v panelu je neupravujte."
+    "description": "s329/s331 (tištěný voucher): deliveryMethod email | pickup/post/post_registered/packeta/handover (vše kromě email = tištěný), surcharge = celý doplatek (paperFee tisk + deliveryFee doprava; nominál je v sum), address* = adresa pro Českou poštu, fulfillment* = fronta k vyřízení. Pole fronty mění /engine/admin/vouchers/paper — ručně v panelu je neupravujte."
   },
   "options": {
     "draftAndPublish": true
@@ -59,6 +59,8 @@
       "enum": [
         "email",
         "pickup",
+        "post",
+        "post_registered",
         "packeta",
         "handover"
       ]
@@ -83,6 +85,14 @@
       "type": "boolean",
       "default": false
     },
+    "paperFee": {
+      "type": "integer",
+      "min": 0
+    },
+    "deliveryFee": {
+      "type": "integer",
+      "min": 0
+    },
     "fulfillmentStatus": {
       "type": "enumeration",
       "enum": [
@@ -95,6 +105,15 @@
       ]
     },
     "recipientName": {
+      "type": "string"
+    },
+    "addressStreet": {
+      "type": "string"
+    },
+    "addressCity": {
+      "type": "string"
+    },
+    "addressZip": {
       "type": "string"
     },
     "pickupPoint": {
@@ -141,6 +160,9 @@
     },
     "fulfillmentMailError": {
       "type": "text"
+    },
+    "fulfillmentHistory": {
+      "type": "json"
     }
   }
 }

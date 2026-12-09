@@ -150,9 +150,16 @@ export const buildAttention = (input: AttentionInput): { adminLine: string | nul
     const late = input.vouchers.paper.filter((v) => Number(v.waitDays) > 1);
     if (late.length) {
       const rows = late.map((v) => {
-        const how = v.delivery === 'packeta' ? 'Zásilkovna' : 'самовивіз';
+        const how =
+          v.delivery === 'packeta'
+            ? 'Zásilkovna'
+            : v.delivery === 'post'
+              ? 'пошта, звичайний лист'
+              : v.delivery === 'post_registered'
+                ? 'пошта, рекомендований'
+                : 'самовивіз';
         const st = v.status === 'printed' ? 'надруковано, не передано' : 'не надруковано';
-        return `• № ${esc(v.idVoucher)} · ${esc(String(v.name || '').trim() || '—')}${v.for ? ` → ${esc(v.for)}` : ''} · ${how} · ${st} · оплачено ${dm(v.datePay)}`;
+        return `• № ${esc(v.idVoucher)} · ${esc(String(v.name || '').trim() || '—')}${v.for ? ` → ${esc(v.for)}` : ''} · ${how}${v.where ? ` (${esc(v.where)})` : ''} · ${st} · оплачено ${dm(v.datePay)}`;
       });
       sections.push([`📮 <b>Паперові ваучери чекають довше 1 робочого дня (${late.length})</b>`, ...capped(rows, more)]);
     }

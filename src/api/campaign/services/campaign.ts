@@ -220,7 +220,8 @@ export default {
     if (!EMAIL_RE.test(addr)) {
       throw new CampaignError(400, 'invalid_email', 'Neplatná e-mailová adresa');
     }
-    for (const [key, value] of Object.entries({ buyerName, recipientName, voucherId, validUntil })) {
+    // s331: jméno kupujícího nepovinné (web ho nesbírá) — client pak osloví neutrálně
+    for (const [key, value] of Object.entries({ recipientName, voucherId, validUntil })) {
       if (!String(value || '').trim()) {
         throw new CampaignError(400, 'missing_field', `Chybí pole ${key}`);
       }
@@ -236,7 +237,7 @@ export default {
       headers: { 'Content-Type': 'application/json', 'x-campaign-secret': secret },
       body: JSON.stringify({
         email: addr,
-        buyerName: String(buyerName).trim(),
+        buyerName: String(buyerName ?? '').trim(),
         recipientName: String(recipientName).trim(),
         voucherId: String(voucherId).trim(),
         validUntil: String(validUntil).trim(),

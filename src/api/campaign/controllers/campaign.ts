@@ -57,7 +57,7 @@ export default {
       const idForPaper = String(body.voucherId || '').trim();
       if (Number(body.attachPdfSum) > 0 && idForPaper) {
         const paper = await strapi.db.query('api::voucher.voucher').findOne({
-          where: { idVoucher: idForPaper, deliveryMethod: { $in: ['pickup', 'packeta', 'handover'] } },
+          where: { idVoucher: idForPaper, deliveryMethod: { $in: ['pickup', 'post', 'post_registered', 'packeta', 'handover'] } },
           select: ['id'],
         });
         if (paper) {
