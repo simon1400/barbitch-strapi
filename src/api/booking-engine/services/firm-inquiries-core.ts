@@ -2,7 +2,8 @@
 // stavy, tvar řádku pro admin a HTML e-mailů. Odděleno kvůli testům
 // (tests/firm-inquiries-core.test.mjs).
 
-export const FIRM_MIN_COUNT = 10;
+// s331: firma objedná od 1 ks (stupně 1–4 / 5–14 / 15+, rozhodnutí majitele 9. 12. 2026)
+export const FIRM_MIN_COUNT = 1;
 export const FIRM_MAX_COUNT = 100000;
 export const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 

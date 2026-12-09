@@ -56,7 +56,7 @@ const allowSubmit = makeIpLimiter(60 * 60 * 1000, 5);
 
 const FIELD_MESSAGE = {
   company: 'Vyplňte název firmy',
-  count: 'Nejméně 10 kusů',
+  count: 'Zadejte počet voucherů',
   person: 'Vyplňte kontaktní osobu',
   email: 'Zadejte platný e-mail',
   consent: 'Potvrďte souhlas se zpracováním údajů',
