@@ -2,12 +2,12 @@
 /**
  * s329: tištěné dárkové vouchery — fronta „Tištěné vouchery – k vyřízení“ (docs/vouchers/PAPER_VOUCHER_PROMPT.md).
  *
- * Zakázka žije přímo na voucheru (`deliveryMethod` pickup|packeta|handover, `fulfillment*`): stejná
+ * Zakázka žije přímo na voucheru (`deliveryMethod` pickup|post|post_registered|alzabox|handover, `fulfillment*`): stejná
  * pro web (platba Comgate) i salon (bez záznamu platby). Stav `new` dostane až zaplacený voucher.
  *
  *   new → printed → ready (vyzvednutí, e-mail 2) → done
- *   new → printed → shipped (pošta / Zásilkovna, e-mail 3) → done
- *   s331: číslo zásilky povinné u doporučeného psaní a Zásilkovny, obyčejné psaní ho nemá;
+ *   new → printed → shipped (pošta / AlzaBox, e-mail 3) → done
+ *   s331: číslo zásilky povinné u doporučeného psaní, u AlzaBoxu nepovinné, obyčejné psaní ho nemá;
  *   obyčejné psaní, které nedorazilo: resend → printed (zápis do historie), další „Odesláno“ = nový e-mail
  *   handover (předán hned v salonu) = rovnou done; vrácení peněz → cancelled
  *
@@ -219,7 +219,7 @@ export default {
   },
 
   /**
-   * Admin: jeden krok zakázky. Číslo zásilky povinné u „odesláno“ doporučeně / Zásilkovnou.
+   * Admin: jeden krok zakázky. Číslo zásilky povinné u „odesláno“ doporučeně, u AlzaBoxu nepovinné.
    * `resend` (jen obyčejné psaní): zpět do „vytištěno“ + zápis do historie; e-mail o odeslání
    * odejde znovu při dalším „Odesláno“.
    */
@@ -240,17 +240,17 @@ export default {
           { fulfillmentStatus: to, shippedMailSentAt: null, fulfillmentMailError: null }
         : { fulfillmentStatus: to, [`${action}At`]: now, [`${action}By`]: by };
     if (action === 'shipped') {
+      const raw = String(body?.trackingNumber ?? '').trim();
       if (TRACKED_DELIVERY.includes(v.deliveryMethod)) {
-        const tracking = normalizeTracking(body?.trackingNumber, v.deliveryMethod);
+        const tracking = normalizeTracking(raw, v.deliveryMethod);
         if (!tracking) {
-          throw new FulfillmentError(
-            400,
-            'invalid_trackingNumber',
-            v.deliveryMethod === 'post_registered'
-              ? 'Zadejte podací číslo z České pošty (např. RR123456789CZ)'
-              : 'Zadejte číslo zásilky ze Zásilkovny'
-          );
+          throw new FulfillmentError(400, 'invalid_trackingNumber', 'Zadejte podací číslo z České pošty (např. RR123456789CZ)');
         }
+        data.trackingNumber = tracking;
+      } else if (v.deliveryMethod === 'alzabox' && raw) {
+        // AlzaBox: číslo nepovinné (kód k vyzvednutí posílá příjemci Alza), když je — pro dohledání
+        const tracking = normalizeTracking(raw, 'alzabox');
+        if (!tracking) throw new FulfillmentError(400, 'invalid_trackingNumber', 'Číslo zásilky — jen písmena a číslice (6–20), nebo nechte prázdné');
         data.trackingNumber = tracking;
       } else {
         data.trackingNumber = null;

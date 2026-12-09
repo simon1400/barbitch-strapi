@@ -151,8 +151,8 @@ export const buildAttention = (input: AttentionInput): { adminLine: string | nul
     if (late.length) {
       const rows = late.map((v) => {
         const how =
-          v.delivery === 'packeta'
-            ? 'Zásilkovna'
+          v.delivery === 'alzabox'
+            ? 'AlzaBox'
             : v.delivery === 'post'
               ? 'пошта, звичайний лист'
               : v.delivery === 'post_registered'

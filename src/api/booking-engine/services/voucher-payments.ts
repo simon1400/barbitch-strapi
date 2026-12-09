@@ -38,7 +38,6 @@ import {
   isExpired,
   isPaperDelivery,
   nextStatus,
-  packetaWebEnabled,
   parseCreateResponse,
   publicStatus,
   refundAmountFor,
@@ -81,8 +80,8 @@ const FIELD_MESSAGE = {
   addressStreet: 'Vyplňte ulici a číslo popisné',
   addressCity: 'Vyplňte město',
   addressZip: 'PSČ má 5 číslic',
-  phone: 'Vyplňte telefon — Zásilkovna na něj pošle kód k vyzvednutí',
-  pickupPoint: 'Vyberte výdejní místo Zásilkovny',
+  phone: 'Vyplňte telefon příjemce — Alza na něj pošle kód k vyzvednutí',
+  pickupPoint: 'Napište, do kterého AlzaBoxu voucher poslat',
 };
 
 const REFUND_MESSAGE = {
@@ -139,8 +138,8 @@ const SALON_FIELD_MESSAGE = {
   addressStreet: 'Vyplňte ulici a číslo popisné',
   addressCity: 'Vyplňte město',
   addressZip: 'PSČ má 5 číslic',
-  phone: 'Vyplňte telefon příjemce (Zásilkovna)',
-  pickupPoint: 'Vyplňte číslo (ID) a název výdejního místa',
+  phone: 'Vyplňte telefon příjemce (AlzaBox)',
+  pickupPoint: 'Vyplňte název nebo adresu AlzaBoxu',
 };
 
 export default {
@@ -188,34 +187,6 @@ export default {
     if (publish) await strapi.documents(VOUCHER_UID).publish({ documentId });
   },
 
-  /**
-   * s331: výdejní místo z widgetu Packeta ověřit u Packety (docs.packeta.com/docs/pudo-delivery/widget —
-   * „Always validate the selected PUDO point on the server side“). Neplatné → 400. Výpadek služby
-   * objednávku nezastaví (místo se stejně kontroluje při zakládání zásilky v kabinetu) — jen do logu.
-   */
-  async _checkPacketaPoint(point) {
-    const apiKey = String(process.env.PACKETA_API_KEY || '').trim();
-    if (!apiKey || !point?.id) return;
-    try {
-      const res = await fetch('https://widget.packeta.com/v6/pps/api/widget/v1/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ apiKey, point: { id: String(point.id) }, options: { country: 'cz' } }),
-        signal: AbortSignal.timeout(8_000),
-      });
-      const data = await res.json().catch(() => null);
-      if (data && data.isValid === false) {
-        strapi.log.warn(`voucher-payments: Packeta odmítla výdejní místo ${point.id} — ${JSON.stringify(data.errors || []).slice(0, 200)}`);
-        throw new VoucherPaymentError(400, 'invalid_pickupPoint', 'Vybrané výdejní místo už není k dispozici, vyberte prosím jiné');
-      }
-      const country = String(data?.point?.address?.country || 'cz').toLowerCase();
-      if (country !== 'cz') throw new VoucherPaymentError(400, 'invalid_pickupPoint', 'Posíláme jen po České republice');
-    } catch (e) {
-      if (e instanceof VoucherPaymentError) throw e;
-      strapi.log.warn(`voucher-payments: ověření místa Packeta ${point.id} selhalo — ${e.message}`);
-    }
-  },
-
   /** s328: katalog pro formulář „Prodej v salonu“ — stejný jako na webu (ceny ze Strapi). */
   async salonCatalog() {
     return { items: await this._catalog() };
@@ -238,8 +209,7 @@ export default {
         return this._salonResult(prev);
       }
 
-      // s331: v salonu Zásilkovna i bez klíče widgetu (místo zadané ručně) — PAPER_VOUCHER_V2_PROMPT.md §6
-      const check = checkSalonSale(body, await this._catalog(), { packetaEnabled: true });
+      const check = checkSalonSale(body, await this._catalog());
       if (!check.ok) {
         throw new VoucherPaymentError(400, `invalid_${check.field}`, SALON_FIELD_MESSAGE[check.field] || 'Neplatný formulář');
       }
@@ -331,7 +301,7 @@ export default {
   },
 
   async _salonMail(sale, session) {
-    // s329: tištěný voucher — PDF e-mailem nikdy; k vyzvednutí / Zásilkovně e-mail 1 „zaplaceno, připravujeme“
+    // s329: tištěný voucher — PDF e-mailem nikdy; k vyzvednutí / poštou / AlzaBoxem e-mail 1 „zaplaceno, připravujeme“
     if (isPaperDelivery(sale.delivery)) {
       if (sale.delivery === 'handover') return;
       const r = await fulfillmentSvc().sendMail('paid', sale.documentId);
@@ -370,12 +340,11 @@ export default {
     if (!allowCheckout(String(ip || 'unknown'))) {
       throw new VoucherPaymentError(429, 'too_many', 'Příliš mnoho objednávek, zkuste to prosím později');
     }
-    const check = checkCheckout(body, await this._catalog(), { packetaEnabled: packetaWebEnabled(process.env) });
+    const check = checkCheckout(body, await this._catalog());
     if (!check.ok) {
       throw new VoucherPaymentError(400, `invalid_${check.field}`, FIELD_MESSAGE[check.field] || 'Neplatný formulář');
     }
     const { item, forName, email, phone, delivery, surcharge, paperFee, deliveryFee, recipientName, pickupPoint, address } = check.data;
-    if (delivery === 'packeta') await this._checkPacketaPoint(pickupPoint);
     const amount = item.price + surcharge;
     const paper = isPaperDelivery(delivery);
     const idVoucher = await this._newIdVoucher();

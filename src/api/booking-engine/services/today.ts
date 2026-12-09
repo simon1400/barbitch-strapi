@@ -161,9 +161,9 @@ export const mapPaperVoucher = (r: any, today: string) => ({
   delivery: isDeliveryMethod(r.delivery) && r.delivery !== 'email' ? r.delivery : 'pickup',
   status: r.status === 'printed' ? 'printed' : 'new',
   recipientName: r.recipientName || null,
-  /** kam: adresa (pošta) / výdejní místo (Zásilkovna); u vyzvednutí prázdné */
+  /** kam: adresa (pošta) / AlzaBox; u vyzvednutí prázdné */
   where:
-    r.delivery === 'packeta'
+    r.delivery === 'alzabox'
       ? pickupPointLine(r.pickupPoint)
       : r.delivery === 'post' || r.delivery === 'post_registered'
         ? addressLine(r)
@@ -280,7 +280,7 @@ export default {
         .whereNotNull('vp.mail_sent_at');
     const paperQuery = knex('vouchers')
       .whereNotNull('published_at')
-      .whereIn('delivery_method', ['pickup', 'post', 'post_registered', 'packeta'])
+      .whereIn('delivery_method', ['pickup', 'post', 'post_registered', 'alzabox'])
       .whereIn('fulfillment_status', ['new', 'printed'])
       .select(
         'document_id as documentId',

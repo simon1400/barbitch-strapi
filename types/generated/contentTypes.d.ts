@@ -3785,7 +3785,7 @@ export interface ApiVoucherPaymentVoucherPayment
 export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
   collectionName: 'vouchers';
   info: {
-    description: 's329/s331 (ti\u0161t\u011Bn\u00FD voucher): deliveryMethod email | pickup/post/post_registered/packeta/handover (v\u0161e krom\u011B email = ti\u0161t\u011Bn\u00FD), surcharge = cel\u00FD doplatek (paperFee tisk + deliveryFee doprava; nomin\u00E1l je v sum), address* = adresa pro \u010Ceskou po\u0161tu, fulfillment* = fronta k vy\u0159\u00EDzen\u00ED. Pole fronty m\u011Bn\u00ED /engine/admin/vouchers/paper \u2014 ru\u010Dn\u011B v panelu je neupravujte.';
+    description: 's329/s331 (ti\u0161t\u011Bn\u00FD voucher): deliveryMethod email | pickup/post/post_registered/alzabox/handover (v\u0161e krom\u011B email = ti\u0161t\u011Bn\u00FD), surcharge = cel\u00FD doplatek (paperFee tisk + deliveryFee doprava; nomin\u00E1l je v sum), address* = adresa pro \u010Ceskou po\u0161tu, fulfillment* = fronta k vy\u0159\u00EDzen\u00ED. Pole fronty m\u011Bn\u00ED /engine/admin/vouchers/paper \u2014 ru\u010Dn\u011B v panelu je neupravujte.';
     displayName: '\u0412\u0430\u0443\u0447\u0435\u0440\u044B';
     pluralName: 'vouchers';
     singularName: 'voucher';
@@ -3813,7 +3813,7 @@ export interface ApiVoucherVoucher extends Struct.CollectionTypeSchema {
         number
       >;
     deliveryMethod: Schema.Attribute.Enumeration<
-      ['email', 'pickup', 'post', 'post_registered', 'packeta', 'handover']
+      ['email', 'pickup', 'post', 'post_registered', 'alzabox', 'handover']
     > &
       Schema.Attribute.DefaultTo<'email'>;
     doneAt: Schema.Attribute.DateTime;
