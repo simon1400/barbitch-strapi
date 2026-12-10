@@ -6,6 +6,7 @@
 import { isManagementRole, sessionFromCtx } from '../../../utils/admin-jwt';
 import { findSessionPersonal } from '../../../utils/staff-identity';
 import { EngineError } from '../services/booking-engine';
+import { clientIp } from '../../../utils/client-ip';
 
 const svc = () => strapi.service('api::booking-engine.booking-engine');
 
@@ -111,13 +112,13 @@ export default {
   // GET /api/engine/services — публичный каталог для сайта (/book), сгруппирован по категориям
   // s274: POST /api/engine/firm-inquiries — poptávka firemních voucherů (multipart, logo nepovinné)
   async firmInquirySubmit(ctx) {
-    const ip = ctx.request.ip || String(ctx.request.header['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = clientIp(ctx);
     await handle(ctx, () => firmInquiriesSvc().submit({ body: ctx.request.body, files: ctx.request.files, ip }));
   },
 
   // s275: POST /api/engine/vouchers/checkout — objednávka voucheru → adresa platební brány Comgate
   async voucherCheckout(ctx) {
-    const ip = ctx.request.ip || String(ctx.request.header['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = clientIp(ctx);
     ctx.set('Cache-Control', 'no-store');
     await handle(ctx, () => voucherPaymentsSvc().checkout({ body: ctx.request.body, ip }));
   },

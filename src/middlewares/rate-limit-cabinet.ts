@@ -6,6 +6,7 @@
  *    (magic-link рассылает письма → режем спам/перебор email-ов);
  *  - остальные ручки кабинета — щадящий per-IP 300/5мин.
  */
+import { clientIp } from '../utils/client-ip'
 const LOGIN_WINDOW_MS = 15 * 60 * 1000 // 15 минут
 const MAX_LOGIN_PER_EMAIL = 5
 const MAX_LOGIN_PER_IP = 20
@@ -61,10 +62,7 @@ export default (_config: unknown, { strapi }: { strapi: any }) => {
     const now = Date.now()
     sweep(now)
 
-    const ip =
-      ctx.request.ip ||
-      String(ctx.request.header['x-forwarded-for'] || '').split(',')[0].trim() ||
-      'unknown'
+    const ip = clientIp(ctx) // s334: skutečná adresa z X-Real-IP (nginx), ne 127.0.0.1
 
     const isLogin =
       ctx.request.method === 'POST' && String(ctx.request.path || '').endsWith('/cabinet/login')

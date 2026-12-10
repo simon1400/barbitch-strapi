@@ -4,6 +4,7 @@
  * без Redis — один PM2-процесс. Лимит щадящий (календарь дат = много
  * availability-запросов), но режет скрейпинг/перебор.
  */
+import { clientIp } from '../utils/client-ip'
 const WINDOW_MS = 5 * 60 * 1000 // 5 минут
 const MAX_PER_IP = 300
 
@@ -28,10 +29,7 @@ export default (_config: unknown, { strapi }: { strapi: any }) => {
     const now = Date.now()
     sweep(now)
 
-    const ip =
-      ctx.request.ip ||
-      String(ctx.request.header['x-forwarded-for'] || '').split(',')[0].trim() ||
-      'unknown'
+    const ip = clientIp(ctx) // s334: skutečná adresa z X-Real-IP (nginx), ne 127.0.0.1
 
     let bucket = ipBuckets.get(ip)
     if (!bucket || bucket.resetAt <= now) {

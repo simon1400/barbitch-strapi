@@ -29,6 +29,7 @@ const JWT_URL = dataUrl(jwtJs);
 const jwt = await import(JWT_URL);
 // s229: «кто я» — общий помощник utils/staff-identity (без своих импортов)
 const IDENTITY_URL = dataUrl(toJs(src('src/utils/staff-identity.ts')));
+const CLIENT_IP_URL = dataUrl(toJs(src('src/utils/client-ip.ts')));
 
 const ERR_STUB = (name) => `export class ${name} extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }`;
 
@@ -38,6 +39,8 @@ async function loadController(file, errImport, errName) {
   assert.ok(jwtImport.test(code), `${file}: импорт admin-jwt не найден`);
   code = code.replace(jwtImport, `from '${JWT_URL}';`);
   code = code.split("from '../../../utils/staff-identity'").join(`from '${IDENTITY_URL}'`);
+  // s334: adresa návštěvníka (bez vlastních importů)
+  code = code.split("from '../../../utils/client-ip'").join(`from '${CLIENT_IP_URL}'`);
   if (errImport) {
     assert.ok(code.includes(errImport), `${file}: импорт ${errName} не найден`);
     code = code.split(errImport).join(`import { ${errName} } from '${dataUrl(ERR_STUB(errName))}';`);

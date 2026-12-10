@@ -6,6 +6,7 @@
  * against one account is throttled (username bucket) and broad spraying is
  * caught (IP bucket), while legitimate staff never lock each other out.
  */
+import { clientIp } from '../utils/client-ip'
 const WINDOW_MS = 15 * 60 * 1000 // 15 minutes
 const MAX_PER_USERNAME = 10
 const MAX_PER_IP = 30
@@ -44,10 +45,7 @@ export default (_config: unknown, { strapi }: { strapi: any }) => {
     const now = Date.now()
     sweep(now)
 
-    const ip =
-      ctx.request.ip ||
-      String(ctx.request.header['x-forwarded-for'] || '').split(',')[0].trim() ||
-      'unknown'
+    const ip = clientIp(ctx) // s334: skutečná adresa z X-Real-IP (nginx), ne 127.0.0.1
     const username = String(ctx.request.body?.username || '').toLowerCase().trim() || '?'
 
     const userCount = hit(userBuckets, username, now)
