@@ -1101,6 +1101,21 @@ export default {
     await handle(ctx, () => smenaSvc().deleteWorkTime({ session, date: ctx.params.date, personal: ctx.query?.personal }));
   },
 
+  // s333: POST /api/engine/admin/smena/:date/payroll {personal, sum, comment} — списание с зарплаты
+  // (черновик, публикует «Uzavření směny»)
+  async adminSmenaPayroll(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, () => smenaSvc().addPayroll({ session, date: ctx.params.date, body: ctx.request.body }));
+  },
+
+  // DELETE /api/engine/admin/smena/:date/payroll/:id — черновик дня; администраторка — только свой
+  async adminSmenaPayrollDelete(ctx) {
+    const session = requireAdmin(ctx);
+    if (!session) return;
+    await handle(ctx, () => smenaSvc().deletePayroll({ session, date: ctx.params.date, id: ctx.params.id }));
+  },
+
   // PUT /api/engine/admin/smena/:date/handover {to, text, tasks[], handover[], note} — «Předat směnu» (s265)
   async adminSmenaHandover(ctx) {
     const session = requireAdmin(ctx);

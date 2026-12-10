@@ -62,10 +62,13 @@ const TASK = 'api::owner-task.owner-task';
 const LOG = 'api::calendar-log.calendar-log';
 const HANDOVER = 'api::shift-handover.shift-handover';
 const SHIFT = 'api::shift.shift';
+const PAYROLL = 'api::payroll.payroll';
 
 const VIKA = 'vika00000000000000000001';
 const JULIA = 'julia0000000000000000002';
 const MARIIA = 'mariia000000000000000003';
+const KARINA = 'karina000000000000000004';
+const GONE = 'gone00000000000000000005';
 const NOCARD = { id: 19, role: 'administrator', username: 'Bez Karty' };
 const vika = { id: 11, role: 'administrator', username: 'Viktoriia Tsybuliak', personalDocId: VIKA };
 const julia = { id: 12, role: 'administrator', username: 'Yuliya', personalDocId: JULIA };
@@ -111,6 +114,9 @@ function makeStrapi() {
       { documentId: VIKA, name: 'Viktoriia Tsybuliak', isActive: true },
       { documentId: JULIA, name: 'Yuliya Popchanka', isActive: true },
       { documentId: MARIIA, name: 'Mariia Medvedeva', isActive: true, position: 'manager' },
+      // s333: мастер и уволенная — кому списывают
+      { documentId: KARINA, name: 'Karina Kamaeva', isActive: true, position: 'master' },
+      { documentId: GONE, name: 'Stará Mistrová', isActive: false, position: 'master' },
     ],
     [ADMIN]: [
       { username: 'Viktoriia Tsybuliak', role: 'administrator', isActive: true, personalDocId: VIKA },
@@ -122,6 +128,7 @@ function makeStrapi() {
     [TASK]: [],
     [HANDOVER]: [],
     [SHIFT]: [],
+    [PAYROLL]: [],
   };
   const flowRows = new Map();
   const logs = [];
@@ -1044,4 +1051,80 @@ test('s266 ручки: attention — руководству и раньше `/:d
     assert.ok(block.includes("process.env.SMENA_PUSH_ENABLED !== 'true'"), name);
     assert.ok(block.includes(`rule: '${rule}'`), name);
   }
+});
+
+// ── s333: списания с зарплаты при закрытии смены ─────────────────────────────
+test('s333 normalizePayrollInput: сотрудница, целые кроны, причина, потолок', async () => {
+  assert.deepEqual(S.normalizePayrollInput({ personal: KARINA, sum: '132', comment: '  Запізнення  ' }), { personal: KARINA, sum: 132, comment: 'Запізнення' });
+  await rejects(Promise.resolve().then(() => S.normalizePayrollInput({ sum: 1, comment: 'x' })), 'personal_required', { field: 'personal' });
+  await rejects(Promise.resolve().then(() => S.normalizePayrollInput({ personal: KARINA, sum: '12,5', comment: 'x' })), 'bad_sum', { field: 'sum' });
+  await rejects(Promise.resolve().then(() => S.normalizePayrollInput({ personal: KARINA, sum: 0, comment: 'x' })), 'bad_sum');
+  await rejects(Promise.resolve().then(() => S.normalizePayrollInput({ personal: KARINA, sum: S.MAX_PAYROLL_SUM + 1, comment: 'x' })), 'sum_too_big');
+  await rejects(Promise.resolve().then(() => S.normalizePayrollInput({ personal: KARINA, sum: 100, comment: '   ' })), 'comment_required', { field: 'comment' });
+  assert.equal(S.isEnginePayroll({ source: 'internal' }), true);
+  assert.equal(S.isEnginePayroll({ source: '' }), false);
+});
+
+test('s333 odpis: администраторка пишет черновик любой активной сотруднице; день показывает список и автора', async () => {
+  const day = await svc.addPayroll({ session: vika, date: '2026-10-15', body: { personal: KARINA, sum: 132, comment: 'Запізнення' }, now: NOW });
+  const rows = st.rows[PAYROLL];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].publishedAt, null, 'только черновик — публикует «Uzavření směny»');
+  assert.equal(rows[0].personalDocId, KARINA);
+  assert.equal(rows[0].sum, '132');
+  assert.equal(rows[0].source, undefined, 'без source — как ручная запись из панели');
+  assert.equal(day.payrolls.length, 1);
+  assert.deepEqual(
+    { name: day.payrolls[0].name, sum: day.payrolls[0].sum, comment: day.payrolls[0].comment, by: day.payrolls[0].by, closed: day.payrolls[0].closed },
+    { name: 'Karina Kamaeva', sum: 132, comment: 'Запізнення', by: 'Viktoriia Tsybuliak', closed: false }
+  );
+  assert.ok(day.payrollStaff.some((p) => p.documentId === KARINA));
+  assert.ok(!day.payrollStaff.some((p) => p.documentId === GONE), 'неактивных нет в списке');
+  assert.equal(st.logs.at(-1).action, 'smena_payroll');
+  // запись движка (интерная услуга) в списке не видна
+  st.rows[PAYROLL].push({ id: 500, documentId: 'intern0000000000000000x1', date: '2026-10-15', sum: '436', comment: '2D', source: 'internal', personalDocId: JULIA, publishedAt: null });
+  assert.equal((await svc.day({ session: vika, date: '2026-10-15', now: NOW })).payrolls.length, 1);
+  await rejects(svc.deletePayroll({ session: owner, date: '2026-10-15', id: 'intern0000000000000000x1', now: NOW }), 'not_found');
+});
+
+test('s333 odpis: отказы — неактивная, окно, закрытая смена, чужой черновик; руководство удаляет любой', async () => {
+  await rejects(svc.addPayroll({ session: vika, date: '2026-10-15', body: { personal: GONE, sum: 100, comment: 'x' }, now: NOW }), 'personal_not_found');
+  await rejects(svc.addPayroll({ session: vika, date: '2026-10-12', body: { personal: KARINA, sum: 100, comment: 'x' }, now: NOW }), 'out_of_window');
+  await rejects(svc.addPayroll({ session: master, date: '2026-10-15', body: { personal: KARINA, sum: 100, comment: 'x' }, now: NOW }), 'not_allowed');
+
+  const d = await svc.addPayroll({ session: julia, date: '2026-10-15', body: { personal: KARINA, sum: 200, comment: 'Sleva klientce' }, now: NOW });
+  const id = d.payrolls[0].documentId;
+  assert.equal(d.payrolls[0].canDelete, true);
+  assert.equal((await svc.day({ session: vika, date: '2026-10-15', now: NOW })).payrolls[0].canDelete, false, 'чужой — без кнопки');
+  assert.equal((await svc.day({ session: owner, date: '2026-10-15', now: NOW })).payrolls[0].canDelete, true);
+  await rejects(svc.deletePayroll({ session: vika, date: '2026-10-15', id, now: NOW }), 'not_author');
+  await rejects(svc.deletePayroll({ session: julia, date: '2026-10-14', id, now: NOW }), 'not_found');
+  const after = await svc.deletePayroll({ session: julia, date: '2026-10-15', id, now: NOW });
+  assert.equal(after.payrolls.length, 0);
+  assert.equal(st.rows[PAYROLL].length, 0);
+  assert.equal(st.logs.at(-1).action, 'smena_payroll_delete');
+
+  const d2 = await svc.addPayroll({ session: julia, date: '2026-10-15', body: { personal: KARINA, sum: 50, comment: 'x' }, now: NOW });
+  await svc.deletePayroll({ session: manager, date: '2026-10-15', id: d2.payrolls[0].documentId, now: NOW });
+  assert.equal(st.rows[PAYROLL].length, 0);
+
+  // смена закрыта (касса дня опубликована) — новое списание только через руководство в «Корректировках»
+  await seedCash('2026-10-14', 1000, [100], { published: true });
+  await rejects(svc.addPayroll({ session: vika, date: '2026-10-14', body: { personal: KARINA, sum: 100, comment: 'x' }, now: NOW }), 'shift_closed');
+  // опубликованное списание удалить нельзя
+  st.rows[PAYROLL].push({ id: 600, documentId: 'pubpay000000000000000001', date: '2026-10-14', sum: '90', comment: 'y', personalDocId: KARINA, publishedAt: null });
+  st.rows[PAYROLL].push({ id: 601, documentId: 'pubpay000000000000000001', date: '2026-10-14', sum: '90', comment: 'y', personalDocId: KARINA, publishedAt: NOW.toISOString() });
+  await rejects(svc.deletePayroll({ session: owner, date: '2026-10-14', id: 'pubpay000000000000000001', now: NOW }), 'shift_closed');
+  const closedDay = await svc.day({ session: vika, date: '2026-10-14', now: NOW });
+  assert.equal(closedDay.payrolls[0].closed, true);
+  assert.equal((await svc.day({ session: owner, date: '2026-10-14', now: NOW })).payrolls[0].canDelete, false);
+});
+
+test('s333 ручки: POST/DELETE /smena/:date/payroll — requireAdmin', () => {
+  const routes = read('src/api/booking-engine/routes/booking-engine.ts');
+  assert.ok(routes.includes("admin('POST', '/engine/admin/smena/:date/payroll', 'booking-engine.adminSmenaPayroll')"));
+  assert.ok(routes.includes("admin('DELETE', '/engine/admin/smena/:date/payroll/:id', 'booking-engine.adminSmenaPayrollDelete')"));
+  const ctrl = read('src/api/booking-engine/controllers/booking-engine.ts');
+  assert.match(ctrl, /async adminSmenaPayroll\(ctx\) \{\s*const session = requireAdmin\(ctx\);/);
+  assert.match(ctrl, /async adminSmenaPayrollDelete\(ctx\) \{\s*const session = requireAdmin\(ctx\);/);
 });

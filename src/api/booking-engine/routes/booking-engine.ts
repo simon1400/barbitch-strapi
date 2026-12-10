@@ -155,6 +155,9 @@ export default {
     admin('PUT', '/engine/admin/smena/:date/cash', 'booking-engine.adminSmenaCash'),
     admin('PUT', '/engine/admin/smena/:date/work-time', 'booking-engine.adminSmenaWorkTime'),
     admin('DELETE', '/engine/admin/smena/:date/work-time', 'booking-engine.adminSmenaWorkTimeDelete'),
+    // s333: списания с зарплаты при закрытии смены
+    admin('POST', '/engine/admin/smena/:date/payroll', 'booking-engine.adminSmenaPayroll'),
+    admin('DELETE', '/engine/admin/smena/:date/payroll/:id', 'booking-engine.adminSmenaPayrollDelete'),
     // s265: передача смены (сообщение + задачи коллеге + передача своих), «Přečteno»
     admin('PUT', '/engine/admin/smena/:date/handover', 'booking-engine.adminSmenaHandover'),
     admin('POST', '/engine/admin/smena/handover/:id/read', 'booking-engine.adminSmenaHandoverRead'),

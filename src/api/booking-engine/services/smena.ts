@@ -39,6 +39,10 @@
  * `SMENA_PUSH_ENABLED`) и строка дайджеста (`missingOn`); в сводке «Uzavření směny» — текст её
  * записей этого дня и вложения задач.
  *
+ * s333 — «Odpisy ze mzdy»: при закрытии смены администраторка (и руководство) заводит списание с
+ * зарплаты любой сотруднице — черновик `payroll` без `source`, как из панели Strapi; публикует его
+ * «Uzavření směny». Смена закрыта → 409; удалить — свой черновик (руководство — любой).
+ *
  * Верх файла — чистые функции (tests/smena.test.mjs), ниже — сервис.
  */
 
@@ -653,6 +657,48 @@ export const fileOut = (f: any) => ({ documentId: f.documentId, fileName: f.file
 
 // ── сервис ───────────────────────────────────────────────────────────────────
 
+// ── списания с зарплаты (s333) ───────────────────────────────────────────────
+// Администраторка при закрытии смены заводит «Списывание с зарплаты» (`payroll`) любой сотруднице
+// (опоздание, скидка клиентке за свой счёт…) — раньше только в панели Strapi. Пишется ЧЕРНОВИК
+// без `source`, как из панели: «Uzavření směny» публикует его вместе со сменой (карточка «Výplaty»),
+// до этого в «Зарплатах» его нет. Записи движка (`source` — интерная услуга, коррекция) здесь не
+// показываются и не удаляются. Смена закрыта (касса дня опубликована) → 409 `shift_closed`.
+// Удалить черновик: руководство — любой, администраторка — только свой (автор — журнал).
+
+export const PAYROLL_UID = 'api::payroll.payroll';
+export const MAX_PAYROLL_SUM = 50000;
+export const MAX_PAYROLL_COMMENT = 500;
+
+/** Запись, которую ведёт движок (интерная услуга / коррекция) — как `corrections.isEngineOwned`. */
+export const isEnginePayroll = (doc: any): boolean => Boolean(String(doc?.source ?? '').trim());
+
+/** {personal, sum, comment} формы «Odpis ze mzdy»: сумма — целые кроны > 0, причина обязательна. */
+export const normalizePayrollInput = (body: any) => {
+  const b = body || {};
+  const personal = String(b.personal ?? '').trim();
+  if (!personal) throw new SmenaError(400, 'personal_required', 'Vyberte zaměstnance', { field: 'personal' });
+  if (!DOC_ID.test(personal)) throw new SmenaError(404, 'personal_not_found', 'Zaměstnanec nenalezen', { field: 'personal' });
+  const raw = typeof b.sum === 'number' ? b.sum : Number(String(b.sum ?? '').replace(/\s/g, '').replace(',', '.'));
+  if (!Number.isFinite(raw) || raw <= 0 || !Number.isInteger(raw)) throw new SmenaError(400, 'bad_sum', 'Částka — celé koruny větší než 0', { field: 'sum' });
+  if (raw > MAX_PAYROLL_SUM) throw new SmenaError(400, 'sum_too_big', `Částka nad ${fmtKc(MAX_PAYROLL_SUM)} — zkontrolujte, zda tam není nula navíc`, { field: 'sum' });
+  const comment = String(b.comment ?? '').replace(/\s+/g, ' ').trim();
+  if (!comment) throw new SmenaError(400, 'comment_required', 'Napište, za co', { field: 'comment' });
+  if (comment.length > MAX_PAYROLL_COMMENT) throw new SmenaError(400, 'bad_comment', `Nejvýš ${MAX_PAYROLL_COMMENT} znaků`, { field: 'comment' });
+  return { personal, sum: raw, comment };
+};
+
+/** Строка списания для экрана смены. `by` — логин автора из журнала (пусто — заведено в панели). */
+export const payrollView = (doc: any, closed: boolean, by = '') => ({
+  documentId: doc.documentId,
+  personal: doc.personal?.documentId || null,
+  name: String(doc.personal?.name ?? '').trim(),
+  sum: num(doc.sum),
+  comment: String(doc.comment ?? '').trim(),
+  by,
+  closed,
+  createdAt: iso(doc.createdAt),
+});
+
 const CASH_FIELDS = ['date', 'sum', 'comment', 'createdAt', 'updatedAt'];
 const WORK_FIELDS = ['date', 'startTime', 'endTime', 'sum', 'comment', 'createdAt', 'updatedAt'];
 
@@ -773,7 +819,7 @@ export default {
       who.role === 'administrator' ? this._tasksDone(date, who.login) : Promise.resolve([]),
     ]);
     const cashDoc = cashes[0] || null;
-    const handover = await this._handoverBlock(who, date, today);
+    const [handover, payroll] = await Promise.all([this._handoverBlock(who, date, today), this._payrollBlock(date)]);
     const published = await this._published(CASH_UID, cashDoc ? [cashDoc.documentId] : []);
     const workPublished = await this._published(WORK_UID, works.map((w) => w.documentId));
     const own = canWriteHours ? works.find((w) => w.personal?.documentId === who.me.documentId) || null : null;
@@ -805,6 +851,11 @@ export default {
       slots: timeSlots(),
       discrepancyLabel: DISCREPANCY_LABEL,
       ...handover,
+      // s333: списания с зарплаты дня (черновики до «Uzavření směny») и кому можно списать;
+      // удалить — руководство любой, администраторка — свой (автор по журналу), пока не опубликовано
+      ...payroll,
+      payrolls: payroll.payrolls.map((p) => ({ ...p, canDelete: !p.closed && (who.management || (!!p.by && p.by.toLowerCase() === who.login.toLowerCase())) })),
+      payrollMax: MAX_PAYROLL_SUM,
     };
   },
 
@@ -1150,6 +1201,124 @@ export default {
       `Hodiny smazány ${fmtDay(date)}: ${existing.startTime}–${existing.endTime}${who.management ? ` — ${target.name}` : ''}`,
       details
     );
+    return this.day({ session, date, now });
+  },
+
+  // ── списания с зарплаты (s333) ─────────────────────────────────────────────
+
+  /** Ручные черновики списаний дня (без записей движка), старые сверху. */
+  async _payrollsOfDay(date: string) {
+    const rows = await strapi.documents(PAYROLL_UID).findMany({
+      status: 'draft',
+      filters: { date: { $eq: date } },
+      fields: ['date', 'sum', 'comment', 'source', 'createdAt'],
+      populate: { personal: { fields: ['name'] } },
+      sort: [{ id: 'asc' }],
+      limit: 200,
+    });
+    return rows.filter((r) => !isEnginePayroll(r));
+  },
+
+  /** Автор каждой записи — по журналу (`smena_payroll`). */
+  async _payrollAuthors(ids: string[]) {
+    if (!ids.length) return new Map<string, string>();
+    try {
+      const rows = await strapi.db.query(LOG_UID).findMany({
+        where: { entityType: 'smena', action: 'smena_payroll', entityDocId: { $in: ids } },
+        select: ['entityDocId', 'actorName'],
+        limit: ids.length * 2,
+      });
+      return new Map(rows.map((r) => [r.entityDocId, String(r.actorName || '')]));
+    } catch (e) {
+      strapi.log.error(`smena: payroll authors failed: ${e?.message || e}`);
+      return new Map<string, string>();
+    }
+  },
+
+  /** Кому можно списать: активные карточки (как список получателей интерной услуги). */
+  async _payrollStaff() {
+    const rows = await strapi.documents('api::personal.personal').findMany({
+      status: 'published',
+      filters: { isActive: { $eq: true } },
+      fields: ['name', 'position'],
+      limit: 200,
+    });
+    return rows
+      .map((p) => ({ documentId: p.documentId, name: String(p.name ?? '').trim(), position: p.position ?? null }))
+      .filter((p) => p.name && !p.name.startsWith('❌'))
+      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+  },
+
+  /** Блок экрана смены. Сбой — пустой список с флагом (касса и часы важнее). */
+  async _payrollBlock(date: string) {
+    try {
+      const [docs, staff] = await Promise.all([this._payrollsOfDay(date), this._payrollStaff()]);
+      const ids = docs.map((d) => d.documentId);
+      const [published, authors] = await Promise.all([this._published(PAYROLL_UID, ids), this._payrollAuthors(ids)]);
+      return { payrolls: docs.map((d) => payrollView(d, published.has(d.documentId), authors.get(d.documentId) || '')), payrollStaff: staff, payrollError: false };
+    } catch (e) {
+      strapi.log.error(`smena: payroll block ${date} failed: ${e?.message || e}`);
+      return { payrolls: [], payrollStaff: [], payrollError: true };
+    }
+  },
+
+  /** Смена закрыта, если касса дня опубликована «Uzavření směny». */
+  async _dayClosed(date: string) {
+    const cashes = await this._cashesOfDay(date);
+    if (!cashes.length) return false;
+    const pub = await this._published(CASH_UID, cashes.map((c) => c.documentId));
+    return cashes.some((c) => pub.has(c.documentId));
+  },
+
+  /** POST /smena/:date/payroll {personal, sum, comment} — черновик списания; ответ — день. */
+  async addPayroll({ session, date: rawDate, body, now = new Date() }: { session: any; date: unknown; body: any; now?: Date }) {
+    const who = await this._who(session);
+    const today = this._today(now);
+    const date = checkDate(rawDate, today, { write: true, management: who.management });
+    const input = normalizePayrollInput(body);
+    const person = (await this._payrollStaff()).find((p) => p.documentId === input.personal);
+    if (!person) throw new SmenaError(404, 'personal_not_found', 'Zaměstnanec nenalezen', { field: 'personal' });
+    if (await this._dayClosed(date)) throw new SmenaError(409, 'shift_closed', 'Směna je uzavřená vedením — odpis teď zapíše jen vedení');
+
+    const doc = await strapi.documents(PAYROLL_UID).create({
+      status: 'draft',
+      data: { date, sum: String(input.sum), comment: input.comment, personal: person.documentId },
+    });
+    this._log('smena_payroll', session, doc.documentId, person.name, `Odpis ze mzdy ${fmtDay(date)}: ${person.name} −${fmtKc(input.sum)} · ${input.comment.slice(0, 80)}`, {
+      datum: fmtDay(date),
+      zaměstnanec: person.name,
+      částka: fmtKc(input.sum),
+      za: input.comment,
+      ...(who.management ? { zapsalo: 'vedení' } : {}),
+    });
+    return this.day({ session, date, now });
+  },
+
+  /** DELETE /smena/:date/payroll/:id — только черновик дня; администраторка — только свой. */
+  async deletePayroll({ session, date: rawDate, id, now = new Date() }: { session: any; date: unknown; id: unknown; now?: Date }) {
+    const who = await this._who(session);
+    const today = this._today(now);
+    const date = checkDate(rawDate, today, { write: true, management: who.management });
+    const documentId = String(id ?? '').trim();
+    const notFound = () => new SmenaError(404, 'not_found', 'Odpis už neexistuje');
+    if (!DOC_ID.test(documentId)) throw notFound();
+    const doc = await strapi.documents(PAYROLL_UID).findOne({ documentId, status: 'draft', fields: ['date', 'sum', 'comment', 'source'], populate: { personal: { fields: ['name'] } } });
+    if (!doc || doc.date !== date || isEnginePayroll(doc)) throw notFound();
+    if ((await this._published(PAYROLL_UID, [documentId])).has(documentId)) {
+      throw new SmenaError(409, 'shift_closed', 'Odpis už je ve mzdách (směna uzavřená) — smaže ho vedení');
+    }
+    if (!who.management) {
+      const by = (await this._payrollAuthors([documentId])).get(documentId) || '';
+      if (by.toLowerCase() !== who.login.toLowerCase()) throw new SmenaError(403, 'not_author', 'Smazat může jen ta, kdo odpis zapsala, nebo vedení');
+    }
+    await strapi.documents(PAYROLL_UID).delete({ documentId });
+    const name = String(doc.personal?.name ?? '').trim();
+    this._log('smena_payroll_delete', session, documentId, name, `Odpis ze mzdy smazán ${fmtDay(date)}: ${name || '—'} −${fmtKc(num(doc.sum))}`, {
+      datum: fmtDay(date),
+      zaměstnanec: name || '—',
+      částka: fmtKc(num(doc.sum)),
+      za: String(doc.comment ?? '').trim() || '—',
+    });
     return this.day({ session, date, now });
   },
 
