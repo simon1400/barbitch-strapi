@@ -23,6 +23,7 @@ import crypto from 'crypto';
 
 import { makeIpLimiter } from '../../../utils/ip-limiter';
 import { maskEmail } from '../../../utils/unsubscribe-token';
+import { sanitizeAttribution } from './attribution-core';
 import {
   basicAuth,
   buildCatalog,
@@ -389,6 +390,8 @@ export default {
         buyerName: null,
         forName,
         test: cfg.test,
+        // s338: odkud kupující přišel (stejně jako u rezervací, s200) — „Экономика рекламы“
+        attribution: sanitizeAttribution(body?.attribution),
       },
     });
 

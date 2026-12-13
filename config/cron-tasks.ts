@@ -71,6 +71,21 @@ export default {
       tz: 'Europe/Prague',
     },
   },
+  // Расход рекламы Meta по дням (s338, «Экономика рекламы»). Без META_ADS_TOKEN /
+  // META_AD_ACCOUNT_ID тихо пропускается. Google присылает расход сам (скрипт в кабинете).
+  adSpendMeta: {
+    task: async ({ strapi }) => {
+      try {
+        await strapi.service('api::booking-engine.ad-economics').syncMeta();
+      } catch {
+        // сервис уже записал причину в журнал и в отметку загрузки (видна в админке)
+      }
+    },
+    options: {
+      rule: '15 4 * * *', // каждый день 04:15
+      tz: 'Europe/Prague',
+    },
+  },
   // Лояльность bitchcard (К3): начисление копилки по checkedOut-броням окна
   // последних дней (идемпотентно по bookingDocId) + авто-награды при пересечении
   // порогов + expire-проход. Выключено по умолчанию: ТОЛЬКО env LOYALTY_ENABLED=true.

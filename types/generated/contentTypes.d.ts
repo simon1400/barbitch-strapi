@@ -440,6 +440,58 @@ export interface AdminUser extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiAdSpendAdSpend extends Struct.CollectionTypeSchema {
+  collectionName: 'ad_spends';
+  info: {
+    description: '\u0414\u043D\u0435\u0432\u043D\u043E\u0439 \u0440\u0430\u0441\u0445\u043E\u0434 Google Ads / Meta \u0434\u043B\u044F \u00AB\u042D\u043A\u043E\u043D\u043E\u043C\u0438\u043A\u0438 \u0440\u0435\u043A\u043B\u0430\u043C\u044B\u00BB (s338). REST-\u0440\u043E\u0443\u0442\u043E\u0432 \u043D\u0435\u0442: \u043F\u0438\u0448\u0443\u0442 \u0441\u043A\u0440\u0438\u043F\u0442 Google Ads, \u043A\u0440\u043E\u043D Meta \u0438 \u0440\u0443\u0447\u043D\u043E\u0439 \u0432\u0432\u043E\u0434 \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0430 \u0447\u0435\u0440\u0435\u0437 /engine (services/ad-economics.ts).';
+    displayName: '\u0420\u0430\u0441\u0445\u043E\u0434 \u0440\u0435\u043A\u043B\u0430\u043C\u044B \u043F\u043E \u0434\u043D\u044F\u043C';
+    pluralName: 'ad-spends';
+    singularName: 'ad-spend';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    adId: Schema.Attribute.String;
+    adName: Schema.Attribute.String;
+    adsetName: Schema.Attribute.String;
+    batchId: Schema.Attribute.String;
+    campaignId: Schema.Attribute.String;
+    campaignName: Schema.Attribute.String;
+    clicks: Schema.Attribute.Integer;
+    costKc: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    date: Schema.Attribute.Date & Schema.Attribute.Required;
+    fetchedAt: Schema.Attribute.DateTime;
+    impressions: Schema.Attribute.Integer;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::ad-spend.ad-spend'
+    > &
+      Schema.Attribute.Private;
+    platform: Schema.Attribute.Enumeration<['google', 'meta']> &
+      Schema.Attribute.Required;
+    platformConversions: Schema.Attribute.Decimal;
+    publishedAt: Schema.Attribute.DateTime;
+    source: Schema.Attribute.Enumeration<['script', 'api', 'manual']> &
+      Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiAddMoneyAddMoney extends Struct.CollectionTypeSchema {
   collectionName: 'add_moneys';
   info: {
@@ -3726,6 +3778,7 @@ export interface ApiVoucherPaymentVoucherPayment
     draftAndPublish: false;
   };
   attributes: {
+    attribution: Schema.Attribute.JSON;
     buyerName: Schema.Attribute.String;
     cancelledAt: Schema.Attribute.DateTime;
     catalogId: Schema.Attribute.String & Schema.Attribute.Required;
@@ -4533,6 +4586,7 @@ declare module '@strapi/strapi' {
       'admin::transfer-token': AdminTransferToken;
       'admin::transfer-token-permission': AdminTransferTokenPermission;
       'admin::user': AdminUser;
+      'api::ad-spend.ad-spend': ApiAdSpendAdSpend;
       'api::add-money.add-money': ApiAddMoneyAddMoney;
       'api::admin-user.admin-user': ApiAdminUserAdminUser;
       'api::article.article': ApiArticleArticle;

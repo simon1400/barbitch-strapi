@@ -93,6 +93,7 @@ const smenaSvc = () => strapi.service('api::booking-engine.smena');
 const homeSvc = () => strapi.service('api::booking-engine.home');
 const firmInquiriesSvc = () => strapi.service('api::booking-engine.firm-inquiries');
 const voucherPaymentsSvc = () => strapi.service('api::booking-engine.voucher-payments');
+const adEconomicsSvc = () => strapi.service('api::booking-engine.ad-economics');
 const voucherFulfillmentSvc = () => strapi.service('api::booking-engine.voucher-fulfillment');
 
 // personal.documentId сотрудника сессии: по связи учётки, без связи — по имени (s229, §5а.1)
@@ -735,6 +736,42 @@ export default {
         touch: String(q.touch || 'first'),
       })
     );
+  },
+
+  // POST /api/engine/ad-spend/ingest {from, to, rows} — скрипт Google Ads, заголовок X-Ingest-Secret (s338)
+  async adSpendIngest(ctx) {
+    await handle(ctx, () =>
+      adEconomicsSvc().ingest({ secret: ctx.request.header['x-ingest-secret'], body: ctx.request.body })
+    );
+  },
+
+  // GET /api/engine/admin/ad-economics?from=&to= — «Экономика рекламы», только владелец (s338)
+  async adminAdEconomics(ctx) {
+    if (!requireOwner(ctx)) return;
+    ctx.set('Cache-Control', 'no-store');
+    const q = ctx.query || {};
+    await handle(ctx, () => adEconomicsSvc().report({ from: String(q.from || ''), to: String(q.to || '') }));
+  },
+
+  async adminAdEconomicsSettings(ctx) {
+    if (!requireOwner(ctx)) return;
+    await handle(ctx, () => adEconomicsSvc().saveSettings(ctx.request.body));
+  },
+
+  // ручной ввод расхода: {platform, from, to?, sumKc, campaignId?|name}
+  async adminAdSpendManualAdd(ctx) {
+    if (!requireOwner(ctx)) return;
+    await handle(ctx, () => adEconomicsSvc().addManual(ctx.request.body));
+  },
+
+  async adminAdSpendManualDelete(ctx) {
+    if (!requireOwner(ctx)) return;
+    await handle(ctx, () => adEconomicsSvc().deleteManual(ctx.params.batchId));
+  },
+
+  async adminAdSpendMetaSync(ctx) {
+    if (!requireOwner(ctx)) return;
+    await handle(ctx, () => adEconomicsSvc().syncMeta());
   },
 
   // POST /api/engine/admin/blocks {employee, date, startMin, endMin, title?}

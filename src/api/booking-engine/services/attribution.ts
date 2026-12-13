@@ -11,6 +11,7 @@
 // ранних неотменённых броней. Строка помечает, откуда взят признак (flag / computed).
 
 import { CHANNEL_LABEL, bookingChannel, campaignOf } from './attribution-core';
+import { isKorekceBooking } from './korekce-core';
 
 const isDateStr = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const MAX_DAYS = 400;
@@ -176,15 +177,20 @@ export default {
     if (newClientIds.length) {
       const res = await knex.raw(
         `
-        select bc.client_id, count(*)::int as visits, coalesce(sum(b.total_price), 0)::float as revenue
+        select bc.client_id, b.total_price::float as price, b.korekce, b.services
         from bookings b join bookings_client_lnk bc on bc.booking_id = b.id
         where bc.client_id = any(?) and b.status = 'checkedOut'
           and coalesce(b.internal, false) = false
-        group by bc.client_id
         `,
         [newClientIds]
       );
-      for (const r of res.rows) lifetime.set(r.client_id, { visits: r.visits, revenue: Number(r.revenue) || 0 });
+      for (const r of res.rows) {
+        const lt = lifetime.get(r.client_id) || { visits: 0, revenue: 0 };
+        // коррекция — не отдельный визит (s338), но деньги платной коррекции остаются
+        if (!isKorekceBooking(r.korekce, jsonObj(r.services))) lt.visits += 1;
+        lt.revenue += Number(r.price) || 0;
+        lifetime.set(r.client_id, lt);
+      }
     }
 
     const byChannel = new Map();

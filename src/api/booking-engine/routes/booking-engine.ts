@@ -25,6 +25,8 @@ export default {
     pub('POST', '/engine/vouchers/checkout', 'booking-engine.voucherCheckout'),
     pub('GET', '/engine/vouchers/checkout/:token', 'booking-engine.voucherCheckoutStatus'),
     pub('POST', '/engine/payments/comgate/notify', 'booking-engine.comgateNotify'),
+    // s338: дневной расход из скрипта Google Ads (X-Ingest-Secret)
+    pub('POST', '/engine/ad-spend/ingest', 'booking-engine.adSpendIngest'),
     pub('GET', '/engine/services/:id', 'booking-engine.getService'),
     pub('GET', '/engine/services/:id/employees', 'booking-engine.listServiceEmployees'),
     pub('GET', '/engine/availability', 'booking-engine.availability'),
@@ -87,6 +89,12 @@ export default {
     admin('GET', '/engine/admin/upsell/report', 'booking-engine.adminUpsellReport'),
     // «Источники броней» (s200): откуда пришли брони, новые клиенты и их выручка
     admin('GET', '/engine/admin/attribution/report', 'booking-engine.adminAttributionReport'),
+    // «Экономика рекламы» (s338) — только владелец
+    admin('GET', '/engine/admin/ad-economics', 'booking-engine.adminAdEconomics'),
+    admin('PUT', '/engine/admin/ad-economics/settings', 'booking-engine.adminAdEconomicsSettings'),
+    admin('POST', '/engine/admin/ad-economics/manual', 'booking-engine.adminAdSpendManualAdd'),
+    admin('DELETE', '/engine/admin/ad-economics/manual/:batchId', 'booking-engine.adminAdSpendManualDelete'),
+    admin('POST', '/engine/admin/ad-economics/meta-sync', 'booking-engine.adminAdSpendMetaSync'),
     // дашборд «Сегодня» (s214): что требует внимания руководства
     admin('GET', '/engine/admin/today', 'booking-engine.adminToday'),
     // дни рождения сотрудников (s221): ближайшие 30 дней, без года рождения

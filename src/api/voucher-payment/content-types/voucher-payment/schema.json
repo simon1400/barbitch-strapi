@@ -104,6 +104,9 @@
     },
     "checkedAt": {
       "type": "datetime"
+    },
+    "attribution": {
+      "type": "json"
     }
   }
 }

@@ -1,0 +1,71 @@
+{
+  "kind": "collectionType",
+  "collectionName": "ad_spends",
+  "info": {
+    "singularName": "ad-spend",
+    "pluralName": "ad-spends",
+    "displayName": "Расход рекламы по дням",
+    "description": "Дневной расход Google Ads / Meta для «Экономики рекламы» (s338). REST-роутов нет: пишут скрипт Google Ads, крон Meta и ручной ввод владельца через /engine (services/ad-economics.ts)."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "date": {
+      "type": "date",
+      "required": true
+    },
+    "platform": {
+      "type": "enumeration",
+      "enum": ["google", "meta"],
+      "required": true
+    },
+    "campaignId": {
+      "type": "string"
+    },
+    "campaignName": {
+      "type": "string"
+    },
+    "adsetName": {
+      "type": "string"
+    },
+    "adId": {
+      "type": "string"
+    },
+    "adName": {
+      "type": "string"
+    },
+    "costKc": {
+      "type": "decimal",
+      "required": true
+    },
+    "clicks": {
+      "type": "integer"
+    },
+    "impressions": {
+      "type": "integer"
+    },
+    "platformConversions": {
+      "type": "decimal"
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": ["script", "api", "manual"],
+      "required": true
+    },
+    "batchId": {
+      "type": "string"
+    },
+    "fetchedAt": {
+      "type": "datetime"
+    }
+  }
+}

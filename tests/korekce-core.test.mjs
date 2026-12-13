@@ -34,6 +34,17 @@ const LASH_EXT = 'Prodlužování řas 👁️👄👁️';
 const LASH_CARE = 'Řasy – barvení a péče ☁️';
 const visit = (o) => ({ status: 'checkedOut', startsAt: past, serviceTitle: 'Gel lak manikúra', serviceCategory: NAILS, ...o });
 
+test('isKorekceBooking: флаг или только услуги «Korekce do 5 dnů»', () => {
+  const k = { base: 'Korekce do 5 dnů', title: 'Korekce do 5 dnů + mimo záruční podmínky' };
+  assert.equal(core.isKorekceBooking(true, [{ title: 'Prodloužení nehtů' }]), true);
+  assert.equal(core.isKorekceBooking(false, [k]), true);
+  assert.equal(core.isKorekceBooking(null, [{ title: 'Korekce do 5 dnů' }]), true);
+  assert.equal(core.isKorekceBooking(false, [k, { title: 'Gel lak' }]), false); // коррекция + настоящая услуга
+  assert.equal(core.isKorekceBooking(false, [{ title: 'Úprava tvaru, korekce voskem / pinzetou' }]), false);
+  assert.equal(core.isKorekceBooking(false, []), false);
+  assert.equal(core.isKorekceBooking(null, null), false);
+});
+
 test('isKorekceTitle: обе коррекции каталога, без ложных срабатываний', () => {
   assert.equal(core.isKorekceTitle('Korekce do 5 dnů'), true);
   assert.equal(core.isKorekceTitle('  korekce do 5 dnů '), true);

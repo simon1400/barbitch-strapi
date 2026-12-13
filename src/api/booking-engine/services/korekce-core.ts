@@ -13,6 +13,14 @@ export const KOREKCE_WINDOW_DAYS = 5;
 // Название в каталоге: «Korekce do 5 dnů» (есть в двух категориях — ногти и ресницы).
 export const isKorekceTitle = (title): boolean => /^korekce do 5 dn/i.test(String(title || '').trim());
 
+// Вся бронь — коррекция, а не новый визит (s338, отчёты «Экономика рекламы» и «Источники
+// броней»): флаг `korekce` или только услуги «Korekce do 5 dnů» — платная «mimo záruční
+// podmínky» и брони до появления флага. «Úprava tvaru, korekce voskem» — обычный визит.
+export const isKorekceBooking = (flag: unknown, services: unknown): boolean => {
+  if (flag === true) return true;
+  return Array.isArray(services) && services.length > 0 && services.every((i) => isKorekceTitle(i?.base || i?.title));
+};
+
 // Гейт только для БЕСПЛАТНОЙ коррекции: вариант «mimo záruční podmínky» (150 Kč)
 // клиент оплачивает, там проверять нечего. Снапшот холда/брони: item.base = название
 // базовой услуги, item.title = комбо-название.
