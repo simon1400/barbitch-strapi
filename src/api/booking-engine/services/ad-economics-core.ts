@@ -31,11 +31,21 @@ export const PLATFORMS: Platform[] = ['google', 'meta'];
 
 /** Кампании, которые были до подключения скрипта: имена для ручного ввода и для строк без расхода. */
 export const KNOWN_GOOGLE: Record<string, string> = {
-  '22886853540': 'PMax | Local',
+  '22886846316': 'PMax | Local',
   '22374474638': 'SEA | Řasy',
   '24332511740': 'SEA | Nehty a Salon',
   '24327287445': 'SEA | Obočí',
 };
+
+/**
+ * Performance Max: в ссылке объявления (`gad_campaignid`) Google ставит НЕ номер кампании из
+ * кабинета, а свой внутренний. Без этой пары расход и брони PMax — две разные строки (s338,
+ * видно по первой загрузке скрипта). Ключ — номер из метки, значение — номер из кабинета.
+ */
+export const GAD_ALIAS: Record<string, string> = {
+  '22886853540': '22886846316',
+};
+const cabinetId = (id: string) => GAD_ALIAS[id] || id;
 
 export class AdEconomicsError extends Error {
   status: number;
@@ -189,12 +199,12 @@ export const adCampaign = (
   if (!isAd(channel)) return null;
   const t = firstTouch(attribution);
   if (channel === 'google_ads') {
-    const id = t?.gad_campaignid;
+    const id = t?.gad_campaignid && cabinetId(t.gad_campaignid);
     if (id) return { key: `google:${id}`, platform: 'google', name: KNOWN_GOOGLE[id] || `Google кампания #${id}` };
     const utm = t?.utm_campaign;
     if (utm) {
       // метка с номером или с именем кампании — та же строка, что и её расход
-      const known = /^\d{6,}$/.test(utm) ? utm : googleNames.get(normName(utm));
+      const known = /^\d{6,}$/.test(utm) ? cabinetId(utm) : googleNames.get(normName(utm));
       return known
         ? { key: `google:${known}`, platform: 'google', name: KNOWN_GOOGLE[known] || utm }
         : { key: `google:${normName(utm)}`, platform: 'google', name: utm };

@@ -22,7 +22,7 @@ const A = await import(attrUrl);
 const M = await import(dataUrl(toJs('src/utils/meta-ads.ts')));
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.01, `${msg || ''} ${a} ≠ ${b}`);
-const PMAX = '22886853540';
+const PMAX = '22886846316';
 const RASY = '22374474638';
 const google = (id) => ({ first: { gclid: 'x', gad_campaignid: id } });
 const meta = (ad) => ({ first: { utm_source: 'facebook', utm_medium: 'paid', utm_campaign: ad } });
@@ -47,6 +47,15 @@ test('кампания: номер Google, имя из UTM, Meta без диак
   assert.equal(C.adCampaign('admin', google(PMAX)), null);
   // первое касание важнее последнего
   assert.equal(C.adCampaign('site', { first: { landing: '/' }, last: { gclid: 'x' } }), null);
+});
+
+test('PMax: номер из ссылки ≠ номер в кабинете — расход и брони в одной строке', () => {
+  const r = run({
+    bookings: [bk({ id: 401, attribution: google('22886853540'), isNew: true, price: 1000 })],
+    spend: [spend({ campaignId: PMAX, campaignName: 'Pmax | Local', costKc: 200 })],
+  });
+  assert.equal(r.campaigns.length, 1);
+  assert.deepEqual([r.campaigns[0].name, r.campaigns[0].spend, r.campaigns[0].revenue], ['Pmax | Local', 200, 1000]);
 });
 
 test('повторные визиты: с меткой — своей кампании, без метки — той, что привела; каждая бронь один раз', () => {
