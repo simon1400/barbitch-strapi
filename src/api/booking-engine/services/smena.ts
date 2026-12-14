@@ -424,7 +424,7 @@ export const discrepancyPayloads = ({ date, diff, reason, by }: { date: string; 
   const dm = `${date.slice(8, 10)}.${date.slice(5, 7)}`;
   const r = reason.length > 80 ? `${reason.slice(0, 79)}…` : reason;
   return {
-    owner: { title: '⚠️ Расхождение в кассе', body: `${dm} · ${fmtKc(diff)} · ${by || 'администратор'}\n${r}`, url: `/smena?date=${date}`, tag: `smena-diff-${date}` },
+    owner: { title: '⚠️ Rozdíl v pokladně', body: `${dm} · ${fmtKc(diff)} · ${by || 'administrátorka'}\n${r}`, url: `/smena?date=${date}`, tag: `smena-diff-${date}` },
     manager: { title: '⚠️ Rozdíl v pokladně', body: `${dm} · ${fmtKc(diff)} · ${by || 'administrátorka'}\n${r}`, url: `/smena?date=${date}`, tag: `smena-diff-${date}` },
   };
 };
@@ -607,10 +607,9 @@ export const staleHandoversOf = (rows: any[], today: string) => {
 };
 
 /** «pokladna a hodiny» / «pokladna» / «hodiny». */
-export const missingText = (m: { cash: boolean; workTime: boolean }, lang: 'cs' | 'ru' | 'uk' = 'cs'): string => {
+export const missingText = (m: { cash: boolean; workTime: boolean }, lang: 'cs' | 'uk' = 'cs'): string => {
   const words = {
     cs: ['pokladna', 'hodiny', ' a '],
-    ru: ['касса', 'часы', ' и '],
     uk: ['каса', 'години', ' і '],
   }[lang];
   return [m.cash ? words[0] : '', m.workTime ? words[1] : ''].filter(Boolean).join(words[2]);
@@ -618,7 +617,7 @@ export const missingText = (m: { cash: boolean; workTime: boolean }, lang: 'cs' 
 
 /**
  * Напоминание «смена не заполнена» (§7): вечером 20:30 — за сегодня, утром 09:30 — за вчера.
- * Администраторкам — по-чешски; руководству (утро) — владельцу по-русски, управляющей по-чешски.
+ * Администраторкам и руководству (утро) — по-чешски.
  */
 export const reminderPayloads = (kind: 'evening' | 'morning', m: { date: string; cash: boolean; workTime: boolean }) => {
   const dm = `${m.date.slice(8, 10)}.${m.date.slice(5, 7)}`;
@@ -632,7 +631,7 @@ export const reminderPayloads = (kind: 'evening' | 'morning', m: { date: string;
       tag,
     },
     manager: { title: `📒 Směna ${dm} není vyplněná`, body: `Chybí ${missingText(m, 'cs')}.`, url: `/smena?date=${m.date}`, tag },
-    owner: { title: `📒 Смена ${dm} не заполнена`, body: `Нет: ${missingText(m, 'ru')}.`, url: `/smena?date=${m.date}`, tag },
+    owner: { title: `📒 Směna ${dm} není vyplněná`, body: `Chybí: ${missingText(m, 'cs')}.`, url: `/smena?date=${m.date}`, tag },
   };
 };
 

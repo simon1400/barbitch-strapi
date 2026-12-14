@@ -109,34 +109,34 @@ export const normalizeTimeOffInput = (body: any, today: string, base: any = null
   const pick = (k: string) => (hasOwn(b, k) ? b[k] : base ? base[k] : undefined);
 
   const personal = String(pick('personal') ?? '').trim();
-  if (!personal) throw new TimeOffError(400, 'personal_required', 'Выберите сотрудника');
-  if (!DOC_ID.test(personal)) throw new TimeOffError(400, 'personal_not_found', 'Сотрудник не найден');
+  if (!personal) throw new TimeOffError(400, 'personal_required', 'Vyberte zaměstnance');
+  if (!DOC_ID.test(personal)) throw new TimeOffError(400, 'personal_not_found', 'Zaměstnanec nenalezen');
 
   const type = String(pick('type') ?? '');
-  if (!hasOwn(TIME_OFF_TYPES, type)) throw new TimeOffError(400, 'bad_type', 'Неизвестный тип отсутствия');
+  if (!hasOwn(TIME_OFF_TYPES, type)) throw new TimeOffError(400, 'bad_type', 'Neznámý typ nepřítomnosti');
 
   const startDate = String(pick('startDate') ?? '').trim();
   const endDate = String(pick('endDate') ?? '').trim();
   if (!isValidYmd(startDate) || !isValidYmd(endDate)) {
-    throw new TimeOffError(400, 'bad_date', 'Даты в формате ГГГГ-ММ-ДД');
+    throw new TimeOffError(400, 'bad_date', 'Data ve formátu RRRR-MM-DD');
   }
-  if (endDate < startDate) throw new TimeOffError(400, 'bad_range', 'Конец раньше начала');
+  if (endDate < startDate) throw new TimeOffError(400, 'bad_range', 'Konec je dříve než začátek');
   if (spanDays(startDate, endDate) > MAX_SPAN_DAYS) {
-    throw new TimeOffError(400, 'range_too_long', `Одна запись — не больше ${MAX_SPAN_DAYS} дней`);
+    throw new TimeOffError(400, 'range_too_long', `Jeden záznam — nejvýše ${MAX_SPAN_DAYS} dní`);
   }
   if (startDate > addDaysYmd(today, MAX_FUTURE_DAYS)) {
-    throw new TimeOffError(400, 'date_too_far', 'Дата слишком далеко в будущем');
+    throw new TimeOffError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
   }
 
   const rawPaid = pick('paid');
   const paid = rawPaid == null ? true : rawPaid === true || rawPaid === 'true';
   if (rawPaid != null && typeof rawPaid !== 'boolean' && rawPaid !== 'true' && rawPaid !== 'false') {
-    throw new TimeOffError(400, 'bad_paid', 'Оплачиваемость — да/нет');
+    throw new TimeOffError(400, 'bad_paid', 'Placené — ano/ne');
   }
 
   const comment = String(pick('comment') ?? '').trim();
   if (comment.length > MAX_COMMENT) {
-    throw new TimeOffError(400, 'comment_too_long', `Комментарий длиннее ${MAX_COMMENT} символов`);
+    throw new TimeOffError(400, 'comment_too_long', `Komentář je delší než ${MAX_COMMENT} znaků`);
   }
 
   return { personal, type, startDate, endDate, paid, comment };
@@ -222,19 +222,19 @@ const ROW_FIELDS = ['type', 'startDate', 'endDate', 'paid', 'comment', 'blockSer
 export default {
   async _person(documentId: string) {
     const p = await strapi.documents(PERSONAL_UID).findOne({ documentId, status: 'published', fields: PERSON_FIELDS });
-    if (!p) throw new TimeOffError(404, 'personal_not_found', 'Сотрудник не найден');
+    if (!p) throw new TimeOffError(404, 'personal_not_found', 'Zaměstnanec nenalezen');
     return p;
   },
 
   async _find(documentId: unknown) {
     const id = String(documentId ?? '').trim();
-    if (!DOC_ID.test(id)) throw new TimeOffError(404, 'timeoff_not_found', 'Запись не найдена');
+    if (!DOC_ID.test(id)) throw new TimeOffError(404, 'timeoff_not_found', 'Záznam nenalezen');
     const doc = await strapi.documents(TIME_OFF_UID).findOne({
       documentId: id,
       fields: ROW_FIELDS,
       populate: { personal: { fields: ['name'] } },
     });
-    if (!doc) throw new TimeOffError(404, 'timeoff_not_found', 'Запись не найдена');
+    if (!doc) throw new TimeOffError(404, 'timeoff_not_found', 'Záznam nenalezen');
     return doc;
   },
 
@@ -254,7 +254,7 @@ export default {
       throw new TimeOffError(
         409,
         'timeoff_overlap',
-        `У сотрудника уже есть запись на эти дни: ${periodLabel(other.startDate, other.endDate)}`
+        `Zaměstnanec už má záznam na tyto dny: ${periodLabel(other.startDate, other.endDate)}`
       );
     }
   },
@@ -265,12 +265,12 @@ export default {
    */
   async conflicts({ personal, startDate, endDate, now = new Date() }) {
     const pid = String(personal ?? '').trim();
-    if (!DOC_ID.test(pid)) throw new TimeOffError(400, 'personal_not_found', 'Сотрудник не найден');
+    if (!DOC_ID.test(pid)) throw new TimeOffError(400, 'personal_not_found', 'Zaměstnanec nenalezen');
     if (!isValidYmd(startDate) || !isValidYmd(endDate) || endDate < startDate) {
-      throw new TimeOffError(400, 'bad_date', 'Даты в формате ГГГГ-ММ-ДД');
+      throw new TimeOffError(400, 'bad_date', 'Data ve formátu RRRR-MM-DD');
     }
     if (spanDays(startDate, endDate) > MAX_SPAN_DAYS) {
-      throw new TimeOffError(400, 'range_too_long', `Одна запись — не больше ${MAX_SPAN_DAYS} дней`);
+      throw new TimeOffError(400, 'range_too_long', `Jeden záznam — nejvýše ${MAX_SPAN_DAYS} dní`);
     }
     const person = await this._person(pid);
     if (!needsBlocks(person)) return { rows: [] };
@@ -425,7 +425,7 @@ export default {
     const today = PRAGUE_DAY.format(now);
     const input = normalizeTimeOffInput(body, today);
     const person = await this._person(input.personal);
-    if (person.isActive === false) throw new TimeOffError(404, 'personal_not_found', 'Сотрудник не найден');
+    if (person.isActive === false) throw new TimeOffError(404, 'personal_not_found', 'Zaměstnanec nenalezen');
     await this._assertNoOverlap(input);
 
     // ключ серии заводим заранее — при сбое посередине по нему удаляются и уже созданные блоки
@@ -486,7 +486,7 @@ export default {
     const input = normalizeTimeOffInput(body, today, base);
     const person = await this._person(input.personal);
     if (input.personal !== base.personal && person.isActive === false) {
-      throw new TimeOffError(404, 'personal_not_found', 'Сотрудник не найден');
+      throw new TimeOffError(404, 'personal_not_found', 'Zaměstnanec nenalezen');
     }
     await this._assertNoOverlap(input, doc.documentId);
 

@@ -52,7 +52,7 @@ const touchText = (t) => {
       parts.push(t.referrer);
     }
   }
-  if (!parts.length) parts.push('прямой');
+  if (!parts.length) parts.push('přímý');
   return parts.join(' · ');
 };
 
@@ -72,10 +72,10 @@ const emptyAgg = (key) => ({
 
 export default {
   async report({ from, to, basis = 'created', touch = 'first' }) {
-    if (!isDateStr(from) || !isDateStr(to)) throw new ReportError(400, 'bad_range', 'from/to должны быть YYYY-MM-DD');
-    if (from > to) throw new ReportError(400, 'bad_range', 'from позже to');
+    if (!isDateStr(from) || !isDateStr(to)) throw new ReportError(400, 'bad_range', 'from/to musí být YYYY-MM-DD');
+    if (from > to) throw new ReportError(400, 'bad_range', 'from je později než to');
     const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000;
-    if (days > MAX_DAYS) throw new ReportError(400, 'range_too_long', `Период не длиннее ${MAX_DAYS} дней`);
+    if (days > MAX_DAYS) throw new ReportError(400, 'range_too_long', `Období nejvýše ${MAX_DAYS} dní`);
     if (!['created', 'visit'].includes(basis)) throw new ReportError(400, 'bad_basis', 'basis: created | visit');
     if (!['first', 'last'].includes(touch)) throw new ReportError(400, 'bad_touch', 'touch: first | last');
 

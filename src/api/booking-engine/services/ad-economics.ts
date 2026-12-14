@@ -201,9 +201,9 @@ export default {
   },
 
   async deleteManual(batchId) {
-    if (!/^[0-9a-f-]{36}$/.test(String(batchId || ''))) throw new AdEconomicsError(400, 'bad_manual', 'Неверный номер записи');
+    if (!/^[0-9a-f-]{36}$/.test(String(batchId || ''))) throw new AdEconomicsError(400, 'bad_manual', 'Neplatné číslo záznamu');
     const { count } = await strapi.db.query(SPEND_UID).deleteMany({ where: { batchId, source: 'manual' } });
-    if (!count) throw new AdEconomicsError(404, 'not_found', 'Запись не найдена — обновите страницу');
+    if (!count) throw new AdEconomicsError(404, 'not_found', 'Záznam nenalezen — obnovte stránku');
     return { ok: true };
   },
 
@@ -320,9 +320,9 @@ export default {
 
   /** GET /engine/admin/ad-economics?from&to */
   async report({ from, to, env = process.env, now = new Date() }) {
-    if (!isYmd(from) || !isYmd(to) || from > to) throw new AdEconomicsError(400, 'bad_range', 'Проверьте даты периода');
-    if (daysBetween(from, to) > MAX_DAYS) throw new AdEconomicsError(400, 'range_too_long', `Период не длиннее ${MAX_DAYS} дней`);
-    if (to < START) throw new AdEconomicsError(400, 'before_start', 'Источник броней записывается с 19.09.2026');
+    if (!isYmd(from) || !isYmd(to) || from > to) throw new AdEconomicsError(400, 'bad_range', 'Zkontrolujte data období');
+    if (daysBetween(from, to) > MAX_DAYS) throw new AdEconomicsError(400, 'range_too_long', `Období nejvýše ${MAX_DAYS} dní`);
+    if (to < START) throw new AdEconomicsError(400, 'before_start', 'Zdroj rezervací se zaznamenává od 19.09.2026');
     const start = from < START ? START : from;
     const today = pragueYmd(now);
     const [settings, sync, data] = await Promise.all([this.settings(), this._sync(), this._data(today)]);

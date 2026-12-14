@@ -195,7 +195,7 @@ export default {
   // ── каталог ──
 
   async resolveService(serviceDocId) {
-    if (!serviceDocId) throw new EngineError(400, 'service_required', 'Параметр service обязателен');
+    if (!serviceDocId) throw new EngineError(400, 'service_required', 'Parametr service je povinný');
     let svc = await strapi.documents(SALON_SERVICE_UID).findOne({
       documentId: serviceDocId,
       populate: { variants: true, modifiers: true, icon: true, restrictions: true },
@@ -209,7 +209,7 @@ export default {
       });
       svc = byNoona[0] || null;
     }
-    if (!svc || svc.active === false) throw new EngineError(404, 'service_not_found', 'Услуга не найдена или выключена');
+    if (!svc || svc.active === false) throw new EngineError(404, 'service_not_found', 'Služba nenalezena nebo je vypnutá');
     return svc;
   },
 
@@ -265,7 +265,7 @@ export default {
   async publicService(serviceDocId) {
     const svc = await this.resolveService(serviceDocId);
     if (svc.onlineBookable === false) {
-      throw new EngineError(404, 'service_not_bookable', 'Услуга недоступна для онлайн-записи');
+      throw new EngineError(404, 'service_not_bookable', 'Služba není dostupná pro online rezervaci');
     }
     return this.shapeService(svc);
   },
@@ -333,20 +333,20 @@ export default {
     let variant = null;
     if (variantLabel) {
       variant = (svc.variants || []).find((v) => v.label === variantLabel) || null;
-      if (!variant) throw new EngineError(400, 'variant_not_found', `Вариант «${variantLabel}» не найден`);
+      if (!variant) throw new EngineError(400, 'variant_not_found', `Varianta „${variantLabel}“ nenalezena`);
     }
     const keys = Array.isArray(modifierKeys) ? modifierKeys.filter(Boolean) : [];
     const byKey = new Map((svc.modifiers || []).map((m) => [m.key, m]));
     const mods = keys.map((k) => {
       const m = byKey.get(k);
-      if (!m) throw new EngineError(400, 'modifier_not_found', `Дополнение «${k}» не найдено`);
+      if (!m) throw new EngineError(400, 'modifier_not_found', `Doplněk „${k}“ nenalezen`);
       return m;
     });
     // взаимоисключающие группы: максимум один модификатор на группу (s55)
     const seenGroups = new Set();
     for (const m of mods) {
       if (!m.group) continue;
-      if (seenGroups.has(m.group)) throw new EngineError(400, 'modifier_group_conflict', `Дополнения группы «${m.group}» взаимоисключающие`);
+      if (seenGroups.has(m.group)) throw new EngineError(400, 'modifier_group_conflict', `Doplňky skupiny „${m.group}“ se navzájem vylučují`);
       seenGroups.add(m.group);
     }
     return { variant, modifiers: mods };
@@ -384,7 +384,7 @@ export default {
       // ratePercent — доля мастера; нужна для списания с зарплаты за интерную услугу (s203)
       fields: ['name', 'tier', 'bookingPriority', 'noonaEmployeeId', 'isActive', 'ratePercent'],
     });
-    if (!p || p.isActive === false) throw new EngineError(404, 'employee_not_found', 'Мастер не найден или неактивен');
+    if (!p || p.isActive === false) throw new EngineError(404, 'employee_not_found', 'Master nenalezen nebo není aktivní');
     return p;
   },
 
@@ -476,10 +476,10 @@ export default {
 
   async getAvailability({ serviceDocId, variantLabel, modifierKeys, employee, fromDate, toDate, publicOnly = true, excludeBookingDocId = null }) {
     if (!isDateStr(fromDate) || !isDateStr(toDate) || toDate < fromDate) {
-      throw new EngineError(400, 'bad_range', 'from/to должны быть YYYY-MM-DD, from ≤ to');
+      throw new EngineError(400, 'bad_range', 'from/to musí být YYYY-MM-DD, from ≤ to');
     }
     const svc = await this.resolveService(serviceDocId);
-    if (publicOnly && svc.onlineBookable === false) throw new EngineError(404, 'service_not_bookable', 'Услуга недоступна для онлайн-записи');
+    if (publicOnly && svc.onlineBookable === false) throw new EngineError(404, 'service_not_bookable', 'Služba není dostupná pro online rezervaci');
     const { variant, modifiers } = this.resolveVariantAndModifiers(svc, variantLabel, modifierKeys);
     // длительность у senior/junior одинаковая (s95) → одна сетка для всех
     const { durationMin } = computePricing({
@@ -489,7 +489,7 @@ export default {
       modifiers,
       tier: 'senior',
     });
-    if (durationMin <= 0) throw new EngineError(400, 'bad_duration', 'Нулевая длительность услуги');
+    if (durationMin <= 0) throw new EngineError(400, 'bad_duration', 'Služba má nulovou délku');
 
     const assigned = await this.listEmployeesForService(svc.documentId);
     // ограничения по варианту/дополнениям — только публичный флоу (сайт); перенос
@@ -503,8 +503,8 @@ export default {
       if (!employees.length) {
         const assignedToService = assigned.some((p) => p.documentId === employee);
         throw assignedToService
-          ? new EngineError(400, 'employee_not_allowed', 'Мастер не делает выбранный вариант или дополнение')
-          : new EngineError(400, 'employee_service_mismatch', 'Мастер не делает эту услугу');
+          ? new EngineError(400, 'employee_not_allowed', 'Master vybranou variantu nebo doplněk nedělá')
+          : new EngineError(400, 'employee_service_mismatch', 'Master tuto službu nedělá');
       }
     }
     if (!employees.length) return { durationMin, days: [] };
@@ -576,8 +576,8 @@ export default {
   // ── holds ──
 
   async createHold({ serviceDocId, variantLabel, modifierKeys, employee, date, time, sessionKey }) {
-    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
-    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time должен быть HH:MM');
+    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
+    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time musí být HH:MM');
     const startMin = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
     const availability = await this.getAvailability({
@@ -589,7 +589,7 @@ export default {
       toDate: date,
     });
     const slot = availability.days[0]?.slots.find((s) => s.startMin === startMin);
-    if (!slot) throw new EngineError(409, 'slot_taken', 'Слот уже занят или недоступен');
+    if (!slot) throw new EngineError(409, 'slot_taken', 'Termín je už obsazený nebo nedostupný');
 
     // кандидаты: конкретный мастер или балансировка среди свободных (порт selectMaster s75)
     let chosenDocId;
@@ -605,7 +605,7 @@ export default {
       );
     }
     const chosen = allEmployees.find((e) => e.documentId === chosenDocId);
-    if (!chosen) throw new EngineError(409, 'slot_taken', 'Мастер недоступен');
+    if (!chosen) throw new EngineError(409, 'slot_taken', 'Master není dostupný');
 
     const { variant, modifiers } = this.resolveVariantAndModifiers(svc, variantLabel, modifierKeys);
     const pricing = computePricing({
@@ -646,7 +646,7 @@ export default {
         });
       });
     } catch (e) {
-      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Слот только что заняли');
+      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Termín právě někdo obsadil');
       throw e;
     }
 
@@ -667,7 +667,7 @@ export default {
 
   async getHold(holdId) {
     const hold = await strapi.documents(SLOT_HOLD_UID).findOne({ documentId: holdId });
-    if (!hold) throw new EngineError(404, 'hold_not_found', 'Резервация не найдена');
+    if (!hold) throw new EngineError(404, 'hold_not_found', 'Rezervace nenalezena');
     const expired = new Date(hold.expiresAt).getTime() < Date.now();
     return {
       holdId: hold.documentId,
@@ -742,7 +742,7 @@ export default {
 
   async findOrCreateClient({ name, phone, email }) {
     const normPhone = normalizePhone(phone);
-    if (!normPhone) throw new EngineError(400, 'phone_required', 'Телефон обязателен');
+    if (!normPhone) throw new EngineError(400, 'phone_required', 'Telefon je povinný');
     const found = await strapi.documents(CLIENT_UID).findMany({
       filters: { phone: normPhone },
       limit: 1,
@@ -774,7 +774,7 @@ export default {
     const rows = await knex('personals')
       .select('id', 'name', 'noona_employee_id', 'published_at')
       .where('document_id', employeeDocId);
-    if (!rows.length) throw new EngineError(404, 'employee_not_found', 'Мастер не найден');
+    if (!rows.length) throw new EngineError(404, 'employee_not_found', 'Master nenalezen');
     return rows;
   },
 
@@ -882,7 +882,7 @@ export default {
 
   async createBooking({ holdId, name, phone, email, customerComment, attribution }) {
     const hold = await strapi.documents(SLOT_HOLD_UID).findOne({ documentId: holdId });
-    if (!hold) throw new EngineError(404, 'hold_not_found', 'Резервация не найдена');
+    if (!hold) throw new EngineError(404, 'hold_not_found', 'Rezervace nenalezena');
     if (new Date(hold.expiresAt).getTime() < Date.now()) {
       throw new EngineError(410, 'hold_expired', 'Rezervace vypršela');
     }
@@ -925,7 +925,7 @@ export default {
         await trx('slot_holds').where('document_id', hold.documentId).del();
       });
     } catch (e) {
-      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Слот только что заняли');
+      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Termín právě někdo obsadil');
       throw e;
     }
 
@@ -958,10 +958,10 @@ export default {
   // ── админ: прямая бронь (без hold) ──
 
   async adminCreateBooking({ session, employee, date, time, serviceItems, client, clientDocId, priceOverride, comment, notify = false, sendMinLead = false, internal = false, internalFor = null }) {
-    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
-    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time должен быть HH:MM');
+    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
+    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time musí být HH:MM');
     if (!Array.isArray(serviceItems) || !serviceItems.length) {
-      throw new EngineError(400, 'services_required', 'Нужна минимум одна услуга');
+      throw new EngineError(400, 'services_required', 'Je potřeba alespoň jedna služba');
     }
     const emp = await this.getEmployee(employee);
 
@@ -985,7 +985,7 @@ export default {
       totalDuration += pricing.durationMin;
     }
     if (priceOverride != null) totalPrice = Number(priceOverride);
-    if (totalDuration <= 0) throw new EngineError(400, 'bad_duration', 'Нулевая длительность');
+    if (totalDuration <= 0) throw new EngineError(400, 'bad_duration', 'Nulová délka');
 
     const startMin = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
     const startsAt = pragueMinToUtcIso(date, startMin);
@@ -1021,7 +1021,7 @@ export default {
       : clientDocId
         ? await strapi.documents(CLIENT_UID).findOne({ documentId: clientDocId })
         : await this.findOrCreateClient(client || {});
-    if (!isInternal && !clientDoc) throw new EngineError(404, 'client_not_found', 'Клиент не найден');
+    if (!isInternal && !clientDoc) throw new EngineError(404, 'client_not_found', 'Klient nenalezen');
     const bookingName = isInternal ? recipient.name : clientDoc.name;
 
     // Бесплатная «Korekce do 5 dnů» из календаря (s210): признак коррекции ставится
@@ -1070,7 +1070,7 @@ export default {
         });
       });
     } catch (e) {
-      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Мастер занят в это время');
+      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Master je v tuto dobu obsazený');
       throw e;
     }
 
@@ -1255,7 +1255,7 @@ export default {
       documentId: bookingDocId,
       populate: { employee: { fields: ['documentId', 'name'] }, korekceOf: { fields: ['date'] } },
     });
-    if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+    if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
 
     // снимок старого термина (для письма о переносе «Původní termín: …»)
     const fromInfo = {
@@ -1270,7 +1270,7 @@ export default {
 
     if (patch.status) {
       if (!['active', 'checkedOut', 'cancelled', 'noshow'].includes(patch.status)) {
-        throw new EngineError(400, 'bad_status', 'Недопустимый статус');
+        throw new EngineError(400, 'bad_status', 'Nepřípustný stav');
       }
       upd.status = patch.status;
       // «arrived» (клиент dorazil) синхронизируем со статусом, если явно не задан в patch:
@@ -1294,7 +1294,7 @@ export default {
       } else if (patch.label.name && patch.label.color) {
         upd.label = JSON.stringify({ name: String(patch.label.name), color: String(patch.label.color) });
       } else {
-        throw new EngineError(400, 'bad_label', 'label должен быть {name, color} или null');
+        throw new EngineError(400, 'bad_label', 'label musí být {name, color} nebo null');
       }
     }
 
@@ -1306,10 +1306,10 @@ export default {
     let discountReprice = null;
     if (patch.serviceItems != null) {
       if (!Array.isArray(patch.serviceItems) || !patch.serviceItems.length) {
-        throw new EngineError(400, 'services_required', 'Нужна минимум одна услуга');
+        throw new EngineError(400, 'services_required', 'Je potřeba alespoň jedna služba');
       }
       const empDocIdForPricing = patch.employee || booking.employee?.documentId || booking.engineEmployeeId;
-      if (!empDocIdForPricing) throw new EngineError(400, 'employee_required', 'У брони нет мастера');
+      if (!empDocIdForPricing) throw new EngineError(400, 'employee_required', 'Rezervace nemá mastera');
       const empForPricing = await this.getEmployee(empDocIdForPricing);
       const snapshot = [];
       let computedPrice = 0;
@@ -1329,7 +1329,7 @@ export default {
         computedPrice += price;
         totalDuration += pricing.durationMin;
       }
-      if (totalDuration <= 0) throw new EngineError(400, 'bad_duration', 'Нулевая длительность');
+      if (totalDuration <= 0) throw new EngineError(400, 'bad_duration', 'Nulová délka');
       upd.services = JSON.stringify(snapshot);
       // явный patch.totalPrice (обработан выше) побеждает пересчитанную цену
       if (patch.totalPrice == null) {
@@ -1357,7 +1357,7 @@ export default {
     const moving = patch.date != null || patch.time != null || patch.employee != null || newDuration != null;
     if (moving) {
       const date = patch.date ?? String(booking.date);
-      if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
+      if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
       const curStartMin = booking.startsAt ? utcToPragueMinClamped(booking.startsAt, date) : 0;
       const startMin = patch.time != null ? Number(patch.time.slice(0, 2)) * 60 + Number(patch.time.slice(3, 5)) : curStartMin;
       const durationMin =
@@ -1365,10 +1365,10 @@ export default {
         (booking.startsAt && booking.endsAt
           ? Math.round((new Date(booking.endsAt) - new Date(booking.startsAt)) / 60000)
           : 0);
-      if (durationMin <= 0) throw new EngineError(400, 'bad_duration', 'У брони нет длительности');
+      if (durationMin <= 0) throw new EngineError(400, 'bad_duration', 'Rezervace nemá délku');
 
       const empDocId = patch.employee || booking.employee?.documentId || booking.engineEmployeeId;
-      if (!empDocId) throw new EngineError(400, 'employee_required', 'У брони нет мастера — укажите employee');
+      if (!empDocId) throw new EngineError(400, 'employee_required', 'Rezervace nemá mastera — uveďte employee');
       const emp = await this.getEmployee(empDocId);
 
       // Админ-перенос/смена услуги ничем не блокируется: поверх блоков/холдов
@@ -1469,7 +1469,7 @@ export default {
         }
       });
     } catch (e) {
-      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Мастер занят в это время');
+      if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Master je v tuto dobu obsazený');
       throw e;
     }
     strapi.log.info(`booking-engine: admin ${session?.username || '?'} patched booking ${bookingDocId} ${JSON.stringify(Object.keys(patch))}`);
@@ -1746,7 +1746,7 @@ export default {
   // syncEvents такие id пропускает навсегда.
   async adminDeleteBooking(bookingDocId, session) {
     const booking = await strapi.documents(BOOKING_UID).findOne({ documentId: bookingDocId });
-    if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+    if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
     if (booking.noonaEventId) {
       try {
         const store = strapi.store({ type: 'api', name: 'booking-mirror' });
@@ -1869,9 +1869,9 @@ export default {
   },
 
   async adminCreateBlock({ session, employee, date, startMin, endMin, title, recurrence }) {
-    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
+    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
     if (!(Number.isFinite(startMin) && Number.isFinite(endMin) && endMin > startMin)) {
-      throw new EngineError(400, 'bad_interval', 'startMin/endMin некорректны');
+      throw new EngineError(400, 'bad_interval', 'startMin/endMin jsou neplatné');
     }
     const emp = await this.getEmployee(employee);
     // общий ключ на всю серию (уникальный uuid) — каждый день = отдельная строка, но одна группа
@@ -2004,14 +2004,14 @@ export default {
       documentId: blockDocId,
       populate: { employee: { fields: ['name'] } },
     });
-    if (!block) throw new EngineError(404, 'block_not_found', 'Блок не найден');
+    if (!block) throw new EngineError(404, 'block_not_found', 'Blok nenalezen');
     assertNotPlanBlock(block);
     const data = {};
     if (startMin != null || endMin != null) {
       const s = Number(startMin);
       const e = Number(endMin);
       if (!(Number.isFinite(s) && Number.isFinite(e) && e > s)) {
-        throw new EngineError(400, 'bad_interval', 'startMin/endMin некорректны');
+        throw new EngineError(400, 'bad_interval', 'startMin/endMin jsou neplatné');
       }
       data.startsAt = pragueMinToUtcIso(String(block.date), s);
       data.endsAt = pragueMinToUtcIso(String(block.date), e);
@@ -2197,13 +2197,13 @@ export default {
   // но слоты не блокирует (админ его видит и правит/удаляет сам).
   async adminSetBlockApproval(blockDocId, { status, series = false } = {}, session) {
     if (status !== BLOCK_APPROVED && status !== BLOCK_REJECTED) {
-      throw new EngineError(400, 'bad_approval_status', 'status должен быть approved|rejected');
+      throw new EngineError(400, 'bad_approval_status', 'status musí být approved|rejected');
     }
     const block = await strapi.documents(TIME_BLOCK_UID).findOne({
       documentId: blockDocId,
       populate: { employee: { fields: ['name'] } },
     });
-    if (!block) throw new EngineError(404, 'block_not_found', 'Блок не найден');
+    if (!block) throw new EngineError(404, 'block_not_found', 'Blok nenalezen');
     assertNotPlanBlock(block);
     // предложение правки действующего блока (s218) — решение касается только его
     if (block.proposedStartsAt || block.proposedEndsAt || block.proposedTitle) {
@@ -2317,7 +2317,7 @@ export default {
       documentId: blockDocId,
       populate: { employee: { fields: ['name'] } },
     });
-    if (!block) throw new EngineError(404, 'block_not_found', 'Блок не найден');
+    if (!block) throw new EngineError(404, 'block_not_found', 'Blok nenalezen');
     // удаление администратором — сразу, без согласования (решение владельца s218); план — только в Плане
     assertNotPlanBlock(block);
 
@@ -2531,8 +2531,8 @@ export default {
   // сброс remindersSent, письмо + Telegram + push — как в токен-флоу.
   async rescheduleBookingCore(booking, { date, time }) {
     const sel = this._assertReschedulable(booking);
-    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
-    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time должен быть HH:MM');
+    if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
+    if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time musí být HH:MM');
     const startMin = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
     // слот валиден ⇔ он есть в той же availability, что видит клиент в календаре

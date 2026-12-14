@@ -411,10 +411,10 @@ export default {
 
   async _bookingWithRebookDiscount(bookingDocId) {
     const booking = await strapi.documents(BOOKING_UID).findOne({ documentId: bookingDocId });
-    if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+    if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
     const d = booking.discount;
     if (!d || d.type !== 'rebook' || !(Number(d.discountKc) > 0)) {
-      throw new EngineError(404, 'rebook_discount_missing', 'На брони нет скидки дозаписи');
+      throw new EngineError(404, 'rebook_discount_missing', 'Rezervace nemá slevu za dozápis');
     }
     return { booking, discount: d };
   },
@@ -427,7 +427,7 @@ export default {
     }
     if (Boolean(discount.applied) === apply) {
       throw new EngineError(409, apply ? 'discount_already_applied' : 'discount_not_applied',
-        apply ? 'Скидка уже применена' : 'Скидка уже снята');
+        apply ? 'Sleva už je uplatněná' : 'Sleva už je zrušená');
     }
     // Правило салона: одна скидка на услугу. Вернуть скидку за дозапис нельзя,
     // пока на брони висит применённая награда bitchcard (зеркало барьера в

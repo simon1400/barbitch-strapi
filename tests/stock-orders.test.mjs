@@ -464,8 +464,8 @@ test('push: «došlo» — управляющей сразу (не когда о
     assert.equal(d.overdue, 1);
     assert.equal(d.stale, 0);
     const own = s.pushes.find((x) => x.to === 'owner');
-    assert.equal(own.title, '📦 Заказ не пришёл: 1');
-    assert.match(own.body, /^Makro · 13 дн\. назад$/);
+    assert.equal(own.title, '📦 Objednávka nedorazila: 1');
+    assert.match(own.body, /^Makro · před 13 dny$/);
   } finally {
     delete process.env.STOCK_PUSH_ENABLED;
   }
@@ -504,7 +504,7 @@ test('инвентура: понедельник — администратор�
   }
 });
 
-test('тексты push: запрос на затрату — управляющей по-чешски, владельцу по-русски; сводка ≤ 4 строк', () => {
+test('тексты push: запрос на затрату — управляющей по-чешски, владельцу по-чешски; сводка ≤ 4 строк', () => {
   const req = { documentId: 'r1', requestedBy: 'Julia', changes: { name: 'Sklad — Nehtyshop', sum: 1210 }, managerApprovedBy: 'Mariia' };
   assert.deepEqual(N.costRequestPayload(req, 'manager'), {
     title: '🧾 Náklad ke schválení',
@@ -512,7 +512,7 @@ test('тексты push: запрос на затрату — управляющ
     url: '/global/expenses',
     tag: 'cost-request-r1',
   });
-  assert.equal(N.costRequestPayload(req, 'owner').body, 'Sklad — Nehtyshop · 1 210 Kč\nпринял(а) Julia, одобрила Mariia');
+  assert.equal(N.costRequestPayload(req, 'owner').body, 'Sklad — Nehtyshop · 1 210 Kč\npřevzal(a) Julia, schválila Mariia');
   const many = N.managerDailyPayload({ items: [1, 2, 3, 4, 5].map((i) => ({ name: `P${i}`, status: i === 1 ? 'out' : 'low' })), overdue: [] });
   assert.deepEqual(many.body.split('\n'), ['Došlo: P1', 'Dochází: P2', 'Dochází: P3', '… a další 2']);
   assert.equal(many.title, '📦 Sklad: objednat 5');

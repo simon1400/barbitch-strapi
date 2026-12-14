@@ -93,7 +93,7 @@ export default {
         client: { fields: ['name'] },
       },
     });
-    if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+    if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
     return booking;
   },
 

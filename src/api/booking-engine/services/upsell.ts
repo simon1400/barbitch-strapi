@@ -328,7 +328,7 @@ export default {
   async dayCandidates({ date, now = new Date() }) {
     const todayPrague = pragueDateOf(now);
     const day = date || todayPrague;
-    if (!isDateStr(day)) throw new EngineError(400, 'bad_date', 'date должен быть YYYY-MM-DD');
+    if (!isDateStr(day)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
     const isToday = day === todayPrague;
     const nowMin = isToday ? pragueMinOf(now) : null;
     const shell = {
@@ -446,14 +446,14 @@ export default {
 
   async create({ session, anchorBookingDocId, serviceDocId, employeeDocId, mode, now = new Date() }) {
     if (mode !== 'after' && mode !== 'before') throw new EngineError(400, 'bad_mode', 'mode: after | before');
-    if (!anchorBookingDocId) throw new EngineError(400, 'anchor_required', 'Нужна бронь клиента');
+    if (!anchorBookingDocId) throw new EngineError(400, 'anchor_required', 'Je potřeba rezervace klienta');
 
     const anchor = await strapi.documents(BOOKING_UID).findOne({
       documentId: anchorBookingDocId,
       fields: ['date', 'status', 'clientNameRaw'],
       populate: { client: { fields: ['name'] } },
     });
-    if (!anchor) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+    if (!anchor) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
     if (anchor.status !== ACTIVE || !anchor.client?.documentId) {
       throw new EngineError(409, 'upsell_stale', 'Situace se změnila — obnovte seznam');
     }
@@ -651,7 +651,7 @@ export default {
   // ── GET /engine/admin/upsell/mine?month=YYYY-MM ──
 
   async mine({ session, month }) {
-    if (!isMonthStr(month)) throw new EngineError(400, 'bad_month', 'month должен быть YYYY-MM');
+    if (!isMonthStr(month)) throw new EngineError(400, 'bad_month', 'month musí být YYYY-MM');
     const [y, m] = month.split('-').map(Number);
     const from = `${month}-01`;
     const to = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
@@ -841,7 +841,7 @@ export default {
 
   // ── GET /engine/admin/upsell/report?month=YYYY-MM — только владелец ──
   async report({ month, now = new Date() }) {
-    if (!isMonthStr(month)) throw new EngineError(400, 'bad_month', 'month должен быть YYYY-MM');
+    if (!isMonthStr(month)) throw new EngineError(400, 'bad_month', 'month musí být YYYY-MM');
     const [y, m] = month.split('-').map(Number);
     const from = `${month}-01`;
     const to = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;

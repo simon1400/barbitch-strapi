@@ -596,7 +596,7 @@ export default {
         documentId: ctx.params.id,
         populate: { client: { fields: ['name'] } },
       });
-      if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+      if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
       const loyalty = strapi.service('api::loyalty.loyalty');
       if (!loyalty.enabled()) return { enabled: false, redemptions: [] };
       if (!booking.client?.documentId) return { enabled: true, redemptions: [] };
@@ -618,7 +618,7 @@ export default {
         documentId: ctx.params.id,
         populate: { client: { fields: ['name'] } },
       });
-      if (!booking) throw new EngineError(404, 'booking_not_found', 'Бронь не найдена');
+      if (!booking) throw new EngineError(404, 'booking_not_found', 'Rezervace nenalezena');
       const result = await strapi
         .service('api::loyalty.loyalty')
         .applyRedemptionToBooking(booking, ctx.request.body?.code, booking.client?.documentId);

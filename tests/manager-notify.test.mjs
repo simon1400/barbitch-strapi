@@ -77,7 +77,7 @@ test('поручения: кому и что; без push — себе, комм
   assert.deepEqual(N.taskPushFor(forOwner, { kind: 'created', role: 'manager' }), {
     to: 'owner',
     kind: 'task_for_owner',
-    payload: { title: '📥 Задача от управляющей', body: 'Objednat barvy · до 09.10. · срочно', url: '/global/team/tasks?task=task00000000000000000001', tag: 'task-task00000000000000000001' },
+    payload: { title: '📥 Úkol od manažerky', body: 'Objednat barvy · do 09.10. · urgentní', url: '/global/team/tasks?task=task00000000000000000001', tag: 'task-task00000000000000000001' },
   });
   const self = task({ assignee: 'manager', createdByRole: 'manager' });
   assert.equal(N.taskPushFor(self, { kind: 'created', role: 'manager' }), null, 'задача себе — без push');
@@ -87,7 +87,7 @@ test('поручения: кому и что; без push — себе, комм
   const reopen = N.taskPushFor(legacy, { kind: 'reopen', role: 'owner', text: 'Chybí faktura' });
   assert.deepEqual([reopen.to, reopen.payload.title, reopen.payload.body, reopen.payload.url], ['manager', '↩️ Úkol vrácen do práce', 'Objednat barvy\nChybí faktura', '/vykaz?task=task00000000000000000001']);
   const done = N.taskPushFor(legacy, { kind: 'done', role: 'manager', text: '' });
-  assert.deepEqual([done.to, done.payload.title, done.payload.body, done.payload.url], ['owner', '✅ Поручение выполнено — ждёт принятия', 'Objednat barvy', '/global/team/tasks?task=task00000000000000000001']);
+  assert.deepEqual([done.to, done.payload.title, done.payload.body, done.payload.url], ['owner', '✅ Zadání splněno — čeká na převzetí', 'Objednat barvy', '/global/team/tasks?task=task00000000000000000001']);
   const ownerDid = N.taskPushFor(forOwner, { kind: 'done', role: 'owner', text: 'Podepsáno' });
   assert.deepEqual([ownerDid.to, ownerDid.payload.title, ownerDid.payload.body], ['manager', '✅ Majitel splnil váš úkol', 'Objednat barvy\nPodepsáno']);
   // управляющая возвращает задачу владельцу / отменяет — не просили
@@ -117,7 +117,7 @@ test('s262 задачи администраторам: новая, возвра
   assert.equal(N.taskPushFor(all, { kind: 'reopen', role: 'manager' }).to, 'admins')
   assert.equal(N.taskPushFor(one, { kind: 'reopen', role: 'manager' }), null, 'вернуть может только постановщик')
   const d1 = N.taskPushFor(one, { kind: 'done', role: 'administrator', text: 'Hotovo' })
-  assert.deepEqual([d1.to, d1.payload.title, d1.payload.url], ['owner', '✅ Задача администратора выполнена — ждёт принятия', '/global/team/tasks?task=task00000000000000000001'])
+  assert.deepEqual([d1.to, d1.payload.title, d1.payload.url], ['owner', '✅ Úkol administrátorky splněn — čeká na převzetí', '/global/team/tasks?task=task00000000000000000001'])
   const d2 = N.taskPushFor(all, { kind: 'done', role: 'administrator' })
   assert.deepEqual([d2.to, d2.payload.title, d2.payload.url], ['managers', '✅ Administrátorka splnila úkol — čeká na převzetí', '/vykaz?tab=ukoly&task=task00000000000000000001'])
   for (const [kind, role] of [['comment', 'administrator'], ['progress', 'administrator'], ['undone', 'administrator'], ['accept', 'owner'], ['cancel', 'owner'], ['comment', 'manager']]) {
@@ -139,7 +139,7 @@ test('s265 задача коллеге и передача: новая — ко�
   const h = N.taskPushesFor(fromOwner, { kind: 'handover', role: 'administrator', by: 'Vika', from: 'Viktoriia Tsybuliak', text: 'Chybí sklo' })
   assert.deepEqual(h.map((p) => [p.to, p.side ?? null, p.kind, p.payload.title]), [
     ['admin', 'assignee', 'task_handover_in', '📥 Předaný úkol od Vika'],
-    ['owner', null, 'task_handover', '🔁 Задачу администратора передали'],
+    ['owner', null, 'task_handover', '🔁 Úkol administrátorky byl předán'],
   ])
   assert.equal(h[1].payload.body, 'Objednat barvy\nViktoriia Tsybuliak → Olga Eremina\nChybí sklo')
   // quiet — получательнице сводку шлёт передача смены
@@ -157,12 +157,12 @@ test('s265 задача коллеге и передача: новая — ко�
 
 test('výkaz: владельцу при подаче, напоминания 21:00 и 09:00', () => {
   assert.deepEqual(N.reportSubmittedPayload({ name: 'Mariia Medvedeva', personal: MARIIA, date: '2026-10-07', hours: 7.5, items: 3, needsOwner: 'Schválit?' }), {
-    title: '📝 Výkaz отправлен',
-    body: 'Mariia Medvedeva · 07.10. · 7,5 ч · пунктов 3\n❓ Нужно ваше решение',
+    title: '📝 Výkaz odeslán',
+    body: 'Mariia Medvedeva · 07.10. · 7,5 h · položek 3\n❓ Je potřeba vaše rozhodnutí',
     url: `/global/team/reports?personal=${MARIIA}&date=2026-10-07`,
     tag: `report-${MARIIA}-2026-10-07`,
   });
-  assert.equal(N.reportSubmittedPayload({ name: 'M', personal: MARIIA, date: '2026-10-07', hours: 8, items: 1 }).body, 'M · 07.10. · 8 ч · пунктов 1');
+  assert.equal(N.reportSubmittedPayload({ name: 'M', personal: MARIIA, date: '2026-10-07', hours: 8, items: 1 }).body, 'M · 07.10. · 8 h · položek 1');
   assert.deepEqual(N.reportReminderPayload('evening', '2026-10-07'), { title: '📝 Výkaz za dnešek', body: 'Ještě není odeslán — do 10:00 zítra je včas.', url: '/vykaz', tag: 'vykaz-2026-10-07' });
   assert.deepEqual(N.reportReminderPayload('morning', '2026-10-07'), { title: '⏰ Výkaz za včerejšek', body: 'Do 10:00 je ještě včas.', url: '/vykaz?date=2026-10-07', tag: 'vykaz-2026-10-07' });
 });
@@ -332,12 +332,12 @@ test('события: управляющей — по карточке зада�
     s.pushed.map((p) => [p.to, p.withoutCard ?? null, p.payload.title]),
     [
       [MARIIA, null, '📋 Nový úkol od majitele'],
-      ['names:Dima', true, '📥 Задача от управляющей'],
-      ['names:Dima', true, '📝 Výkaz отправлен'],
+      ['names:Dima', true, '📥 Úkol od manažerky'],
+      ['names:Dima', true, '📝 Výkaz odeslán'],
     ],
     'неактивная учётка владельца и администраторы не получают'
   );
-  assert.equal(s.pushed[2].payload.body, 'Mariia Medvedeva · 07.10. · 6 ч · пунктов 2');
+  assert.equal(s.pushed[2].payload.body, 'Mariia Medvedeva · 07.10. · 6 h · položek 2');
 });
 
 test('s265 события: автору задачи коллеге — по карточке его учётки; передача — двум сторонам', async () => {
@@ -355,7 +355,7 @@ test('s265 события: автору задачи коллеге — по к�
       ['olga00000000000000000005', '✅ Vika splnila váš úkol'],
       ['names:Vika', '✅ Olga Eremina splnila váš úkol'],
       ['vika00000000000000000004', '📥 Předaný úkol od Olga Eremina'],
-      ['names:Dima', '🔁 Задачу администратора передали'],
+      ['names:Dima', '🔁 Úkol administrátorky byl předán'],
     ]
   );
 });

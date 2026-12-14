@@ -99,20 +99,20 @@ export type ChannelKey =
 
 export const CHANNEL_LABEL: Record<ChannelKey, string> = {
   google_ads: 'Google Ads',
-  meta_ads: 'Meta — реклама (по UTM)',
-  meta_click: 'Facebook / Instagram — клик (fbclid)',
-  meta_organic: 'Facebook / Instagram — без метки',
-  sklik: 'Sklik (реклама Seznam)',
-  google_organic: 'Google — поиск и карты без рекламы',
-  seznam_organic: 'Seznam — поиск без рекламы',
-  other_search: 'Другие поисковики',
-  email: 'E-mail рассылки',
-  utm_other: 'Другие UTM-метки',
-  referral: 'Другие сайты',
-  direct: 'Прямой заход',
-  admin: 'Записал администратор',
+  meta_ads: 'Meta — reklama (podle UTM)',
+  meta_click: 'Facebook / Instagram — proklik (fbclid)',
+  meta_organic: 'Facebook / Instagram — bez značky',
+  sklik: 'Sklik (reklama Seznam)',
+  google_organic: 'Google — vyhledávání a mapy bez reklamy',
+  seznam_organic: 'Seznam — vyhledávání bez reklamy',
+  other_search: 'Ostatní vyhledávače',
+  email: 'E-mailové kampaně',
+  utm_other: 'Ostatní UTM značky',
+  referral: 'Ostatní weby',
+  direct: 'Přímý vstup',
+  admin: 'Zapsala administrátorka',
   noona: 'Noona',
-  no_data: 'Сайт — источник не записан',
+  no_data: 'Web — zdroj není zaznamenán',
 };
 
 const META_SOURCES = ['facebook', 'fb', 'instagram', 'ig', 'meta', 'an', 'msg', 'threads'];
@@ -158,7 +158,7 @@ export function classifyTouch(t: Touch | undefined | null): ChannelKey {
 export function campaignOf(t: Touch | undefined | null): string {
   if (!t) return '';
   if (t.utm_campaign) return t.utm_campaign;
-  if (t.gad_campaignid) return `Google кампания #${t.gad_campaignid}`;
+  if (t.gad_campaignid) return `Google kampaň #${t.gad_campaignid}`;
   if (t.utm_source) return [t.utm_source, t.utm_medium].filter(Boolean).join(' / ');
   const host = hostOf(t.referrer);
   return host || '';

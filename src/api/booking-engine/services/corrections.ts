@@ -83,7 +83,7 @@ export const monthRange = (raw: unknown): { from: string; to: string } => {
   const s = String(raw ?? '').trim();
   const m = /^(\d{4})-(\d{2})$/.exec(s);
   const month = m ? Number(m[2]) : 0;
-  if (!m || month < 1 || month > 12) throw new CorrectionError(400, 'bad_month', 'Месяц в формате ГГГГ-ММ');
+  if (!m || month < 1 || month > 12) throw new CorrectionError(400, 'bad_month', 'Měsíc ve formátu RRRR-MM');
   const last = new Date(Date.UTC(Number(m[1]), month, 0)).getUTCDate();
   return { from: `${s}-01`, to: `${s}-${String(last).padStart(2, '0')}` };
 };
@@ -91,7 +91,7 @@ export const monthRange = (raw: unknown): { from: string; to: string } => {
 export const kindMeta = (kind: unknown) => {
   const meta = CORRECTION_KINDS[String(kind ?? '')];
   if (!meta || !Object.prototype.hasOwnProperty.call(CORRECTION_KINDS, String(kind))) {
-    throw new CorrectionError(400, 'bad_kind', 'Неизвестный тип корректировки');
+    throw new CorrectionError(400, 'bad_kind', 'Neznámý typ úpravy');
   }
   return meta;
 };
@@ -103,12 +103,12 @@ export const kindMeta = (kind: unknown) => {
  */
 export const normalizePeriod = (raw: unknown, date: string): string => {
   const period = String(raw ?? '').trim();
-  if (!period) throw new CorrectionError(400, 'period_required', 'Выберите, за какой месяц');
-  if (!isValidYm(period)) throw new CorrectionError(400, 'bad_period', 'Месяц в формате ГГГГ-ММ');
+  if (!period) throw new CorrectionError(400, 'period_required', 'Vyberte, za který měsíc');
+  if (!isValidYm(period)) throw new CorrectionError(400, 'bad_period', 'Měsíc ve formátu RRRR-MM');
   const dateMonth = periodOfDate(date) as string;
-  if (period > dateMonth) throw new CorrectionError(400, 'period_in_future', 'Месяц позже даты выплаты');
+  if (period > dateMonth) throw new CorrectionError(400, 'period_in_future', 'Měsíc je pozdější než datum vyplacení');
   if (period < addMonthsYm(dateMonth, -MAX_PERIOD_BACK_MONTHS)) {
-    throw new CorrectionError(400, 'period_too_old', 'Месяц слишком давно — проверьте год');
+    throw new CorrectionError(400, 'period_too_old', 'Měsíc je příliš dávno — zkontrolujte rok');
   }
   return period;
 };
@@ -123,31 +123,31 @@ export const normalizeCorrectionInput = (body: any, today: string) => {
   const meta = kindMeta(kind);
 
   const personal = String(b.personal ?? '').trim();
-  if (!personal) throw new CorrectionError(400, 'personal_required', 'Выберите сотрудника');
-  if (!DOC_ID.test(personal)) throw new CorrectionError(400, 'personal_not_found', 'Сотрудник не найден');
+  if (!personal) throw new CorrectionError(400, 'personal_required', 'Vyberte zaměstnance');
+  if (!DOC_ID.test(personal)) throw new CorrectionError(400, 'personal_not_found', 'Zaměstnanec nenalezen');
 
   const date = String(b.date ?? '').trim();
-  if (!isValidYmd(date)) throw new CorrectionError(400, 'bad_date', 'Дата в формате ГГГГ-ММ-ДД');
+  if (!isValidYmd(date)) throw new CorrectionError(400, 'bad_date', 'Datum ve formátu RRRR-MM-DD');
   if (date > addDaysYmd(today, MAX_FUTURE_DAYS)) {
-    throw new CorrectionError(400, 'date_too_far', 'Дата слишком далеко в будущем');
+    throw new CorrectionError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
   }
   // у типов без периода поле из формы не читается вовсе
   const period = meta.hasPeriod ? normalizePeriod(b.period, date) : undefined;
 
   const rawSum = typeof b.sum === 'number' ? b.sum : Number(String(b.sum ?? '').replace(/\s/g, '').replace(',', '.'));
-  if (!Number.isFinite(rawSum) || rawSum <= 0) throw new CorrectionError(400, 'bad_sum', 'Сумма — положительное число');
-  if (!Number.isInteger(rawSum)) throw new CorrectionError(400, 'bad_sum', 'Сумма — целые кроны');
-  if (rawSum > MAX_SUM_KC) throw new CorrectionError(400, 'sum_too_big', `Сумма больше ${MAX_SUM_KC} Kč`);
+  if (!Number.isFinite(rawSum) || rawSum <= 0) throw new CorrectionError(400, 'bad_sum', 'Částka — kladné číslo');
+  if (!Number.isInteger(rawSum)) throw new CorrectionError(400, 'bad_sum', 'Částka — celé koruny');
+  if (rawSum > MAX_SUM_KC) throw new CorrectionError(400, 'sum_too_big', `Částka je vyšší než ${MAX_SUM_KC} Kč`);
 
   const text = String(b.text ?? '').trim();
-  if (text.length > MAX_TEXT) throw new CorrectionError(400, 'text_too_long', `Комментарий длиннее ${MAX_TEXT} символов`);
-  if (meta.textRequired && !text) throw new CorrectionError(400, 'text_required', 'Напишите, за что');
+  if (text.length > MAX_TEXT) throw new CorrectionError(400, 'text_too_long', `Komentář je delší než ${MAX_TEXT} znaků`);
+  if (meta.textRequired && !text) throw new CorrectionError(400, 'text_required', 'Napište, za co');
 
   const base = { kind, personal, date, sum: rawSum, text, ...(period ? { period } : {}) };
   if (kind !== 'tax') return base;
   const taxType = String(b.taxType ?? '');
   if (!Object.prototype.hasOwnProperty.call(TAX_TYPES, taxType)) {
-    throw new CorrectionError(400, 'bad_tax_type', 'Выберите вид налога');
+    throw new CorrectionError(400, 'bad_tax_type', 'Vyberte druh daně');
   }
   return { ...base, taxType };
 };
@@ -267,7 +267,7 @@ export default {
     const { from, to } = monthRange(month);
     const ym = from.slice(0, 7);
     const who = String(personal ?? '').trim();
-    if (who && !DOC_ID.test(who)) throw new CorrectionError(400, 'personal_not_found', 'Сотрудник не найден');
+    if (who && !DOC_ID.test(who)) throw new CorrectionError(400, 'personal_not_found', 'Zaměstnanec nenalezen');
 
     const perKind = await Promise.all(
       KIND_KEYS.map(async (kind) => {
@@ -298,7 +298,7 @@ export default {
       status: 'published',
       fields: ['name'],
     });
-    if (!person) throw new CorrectionError(404, 'personal_not_found', 'Сотрудник не найден');
+    if (!person) throw new CorrectionError(404, 'personal_not_found', 'Zaměstnanec nenalezen');
 
     const doc = await strapi.documents(meta.uid).create({
       status: 'published',
@@ -321,18 +321,18 @@ export default {
   async remove({ session, kind, documentId }: { session: any; kind: unknown; documentId: unknown }) {
     const meta = kindMeta(kind);
     const id = String(documentId ?? '').trim();
-    if (!DOC_ID.test(id)) throw new CorrectionError(404, 'correction_not_found', 'Запись не найдена');
+    if (!DOC_ID.test(id)) throw new CorrectionError(404, 'correction_not_found', 'Záznam nenalezen');
 
     const q = { documentId: id, fields: fieldsOf(meta), populate: { personal: { fields: ['name'] } } };
     const doc =
       (await strapi.documents(meta.uid).findOne({ ...q, status: 'published' })) ||
       (await strapi.documents(meta.uid).findOne({ ...q, status: 'draft' }));
-    if (!doc) throw new CorrectionError(404, 'correction_not_found', 'Запись не найдена');
+    if (!doc) throw new CorrectionError(404, 'correction_not_found', 'Záznam nenalezen');
     if (meta.hasSource && isEngineOwned(doc)) {
       throw new CorrectionError(
         409,
         'correction_engine_owned',
-        'Эту запись ведёт календарь (дозапись, интерная услуга или коррекция) — правится там'
+        'Tento záznam spravuje kalendář (dozápis, interní služba nebo korekce) — upravuje se tam'
       );
     }
 

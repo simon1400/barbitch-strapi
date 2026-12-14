@@ -99,8 +99,8 @@ export const managerDailyPayload = ({ items = [], soon = [], overdue = [], stale
 export const ownerOverduePayload = (overdue: any[]) =>
   overdue.length
     ? {
-        title: `📦 Заказ не пришёл: ${overdue.length}`,
-        body: lines(overdue.map((o) => `${cut(o.supplier, 40) || 'без поставщика'} · ${o.days} дн. назад`)).join('\n'),
+        title: `📦 Objednávka nedorazila: ${overdue.length}`,
+        body: lines(overdue.map((o) => `${cut(o.supplier, 40) || 'bez dodavatele'} · před ${o.days} dny`)).join('\n'),
         url: '/stock?tab=orders',
         tag: 'stock-overdue',
       }
@@ -135,8 +135,8 @@ export const costRequestPayload = (req: any, stage: 'manager' | 'owner') => {
         tag: `cost-request-${req?.documentId}`,
       }
     : {
-        title: '🧾 Затрата со склада — одобрить',
-        body: `${what}\nпринял(а) ${cut(req?.requestedBy, 40) || '—'}${req?.managerApprovedBy ? `, одобрила ${cut(req.managerApprovedBy, 40)}` : ''}`,
+        title: '🧾 Náklad ze skladu — schválit',
+        body: `${what}\npřevzal(a) ${cut(req?.requestedBy, 40) || '—'}${req?.managerApprovedBy ? `, schválila ${cut(req.managerApprovedBy, 40)}` : ''}`,
         url: '/global/expenses',
         tag: `cost-request-${req?.documentId}`,
       };

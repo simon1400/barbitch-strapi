@@ -121,7 +121,7 @@ export const buildAttention = (input: AttentionInput): { adminLine: string | nul
   // ── Затраты: только число, без сумм и названий ──
   const costReq = Number(input.costRequests) || 0;
   if (costReq > 0) {
-    const line = `• Витрати — запитів на зміну чи видалення: <b>${costReq}</b> (адмінка → Затраты)`;
+    const line = `• Витрати — запитів на зміну чи видалення: <b>${costReq}</b> (адмінка → Náklady)`;
     const ke = sections.find((sec) => sec[0].startsWith('⏳'));
     if (ke) ke.push(line);
     else sections.push(['⏳ <b>Чекає підтвердження (Ke schválení):</b>', line]);

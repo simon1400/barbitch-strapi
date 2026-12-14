@@ -86,7 +86,7 @@ const sameLogin = (a: unknown, b: unknown) => !!String(a ?? '').trim() && String
 
 const taskBody = (task: any, text: unknown) => [cut(task?.title, 120), cut(text, 200)].filter(Boolean).join('\n');
 const dueCs = (task: any) => (task?.dueDate ? ` · do ${ddmm(task.dueDate)}` : '');
-const dueRu = (task: any) => (task?.dueDate ? ` · до ${ddmm(task.dueDate)}` : '');
+const dueRu = (task: any) => (task?.dueDate ? ` · do ${ddmm(task.dueDate)}` : '');
 const toVykaz = (task: any) => `/vykaz?task=${encodeURIComponent(task.documentId)}`;
 const toTeam = (task: any) => `/global/team/tasks?task=${encodeURIComponent(task.documentId)}`;
 const toVykazTasks = (task: any) => `/vykaz?tab=ukoly&task=${encodeURIComponent(task.documentId)}`;
@@ -136,7 +136,7 @@ export const taskPushFor = (task: any, { kind, role, text = '', by = '' }: { kin
           : { to: 'author', kind: 'task_admin_done', payload: { title: `✅ ${cut(by, 40) || 'Kolegyně'} splnila váš úkol`, body: taskBody(task, text), url: toAdminTasks(task), tag: tagOf(task) } };
       }
       return creator === 'owner'
-        ? { to: 'owner', kind: 'task_admin_done', payload: { title: '✅ Задача администратора выполнена — ждёт принятия', body: taskBody(task, text), url: toTeam(task), tag: tagOf(task) } }
+        ? { to: 'owner', kind: 'task_admin_done', payload: { title: '✅ Úkol administrátorky splněn — čeká na převzetí', body: taskBody(task, text), url: toTeam(task), tag: tagOf(task) } }
         : { to: 'managers', kind: 'task_admin_done', payload: { title: '✅ Administrátorka splnila úkol — čeká na převzetí', body: taskBody(task, text), url: toVykazTasks(task), tag: tagOf(task) } };
     }
     return null;
@@ -159,8 +159,8 @@ export const taskPushFor = (task: any, { kind, role, text = '', by = '' }: { kin
         to: 'owner',
         kind: 'task_for_owner',
         payload: {
-          title: '📥 Задача от управляющей',
-          body: `${cut(task.title, 120)}${dueRu(task)}${task.priority === 'urgent' ? ' · срочно' : ''}`,
+          title: '📥 Úkol od manažerky',
+          body: `${cut(task.title, 120)}${dueRu(task)}${task.priority === 'urgent' ? ' · urgentní' : ''}`,
           url: toTeam(task),
           tag: tagOf(task),
         },
@@ -175,7 +175,7 @@ export const taskPushFor = (task: any, { kind, role, text = '', by = '' }: { kin
     return {
       to: 'owner',
       kind: 'task_done',
-      payload: { title: '✅ Поручение выполнено — ждёт принятия', body: taskBody(task, text), url: toTeam(task), tag: tagOf(task) },
+      payload: { title: '✅ Zadání splněno — čeká na převzetí', body: taskBody(task, text), url: toTeam(task), tag: tagOf(task) },
     };
   }
   if (kind === 'done' && role === 'owner' && assignee === 'owner' && creator === 'manager') {
@@ -210,7 +210,7 @@ export const taskPushesFor = (
     const creatorActed = creator === 'administrator' ? sameLogin(event.by, task.createdByName) : event.role === creator;
     if (!creatorActed) {
       const body = [cut(task.title, 120), route, cut(event.text, 160)].filter(Boolean).join('\n');
-      if (creator === 'owner') plans.push({ to: 'owner', kind: 'task_handover', payload: { title: '🔁 Задачу администратора передали', body, url: toTeam(task), tag: tagOf(task) } });
+      if (creator === 'owner') plans.push({ to: 'owner', kind: 'task_handover', payload: { title: '🔁 Úkol administrátorky byl předán', body, url: toTeam(task), tag: tagOf(task) } });
       else if (creator === 'manager') plans.push({ to: 'managers', kind: 'task_handover', payload: { title: '🔁 Úkol předán kolegyni', body, url: toVykazTasks(task), tag: tagOf(task) } });
       else plans.push({ to: 'author', kind: 'task_handover', payload: { title: '🔁 Váš úkol byl předán', body, url: toAdminTasks(task), tag: tagOf(task) } });
     }
@@ -239,8 +239,8 @@ export const reportSubmittedPayload = ({
   items: number;
   needsOwner?: string;
 }) => ({
-  title: '📝 Výkaz отправлен',
-  body: `${cut(name, 60) || 'Управляющая'} · ${ddmm(date)} · ${fmtHours(hours)} ч · пунктов ${items}${needsOwner ? '\n❓ Нужно ваше решение' : ''}`,
+  title: '📝 Výkaz odeslán',
+  body: `${cut(name, 60) || 'Manažerka'} · ${ddmm(date)} · ${fmtHours(hours)} h · položek ${items}${needsOwner ? '\n❓ Je potřeba vaše rozhodnutí' : ''}`,
   url: `/global/team/reports?personal=${encodeURIComponent(personal)}&date=${date}`,
   tag: `report-${personal}-${date}`,
 });

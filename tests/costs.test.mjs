@@ -454,7 +454,7 @@ test('владелец удаляет сразу: документ целико�
   assert.equal(st.costs.filter((c) => c.documentId === NAJEM).length, 0, 'и черновик, и публикация');
   const q = st.reqs.find((x) => x.documentId === request.id);
   assert.equal(q.status, 'cancelled');
-  assert.equal(q.decisionNote, 'затрата удалена');
+  assert.equal(q.decisionNote, 'náklad smazán');
   await flush();
   assert.deepEqual(st.logs.map((l) => l.action), ['cost_request', 'cost_delete']);
 });
@@ -813,7 +813,7 @@ test('normalizeBatch: 1…30, каждая — как новая затрата,
   assert.throws(() => C.normalizeBatch({ items: Array(31).fill(VALID) }, TODAY, CATS), (e) => e.code === 'batch_too_big');
   assert.throws(
     () => C.normalizeBatch({ items: [VALID, { ...VALID, payment: '' }] }, TODAY, CATS),
-    (e) => e.code === 'payment_required' && e.message.startsWith('Строка 2:') && e.details.index === 1
+    (e) => e.code === 'payment_required' && e.message.startsWith('Řádek 2:') && e.details.index === 1
   );
   assert.equal(C.normalizeBatch({ items: [VALID, VALID] }, TODAY, CATS).length, 2);
 });

@@ -194,7 +194,7 @@ test('ваучеры: отдельно, в окупаемость не вход�
     ],
   });
   assert.deepEqual([r.totals.vouchers, r.totals.vouchersSum, r.totals.revenue], [1, 1500, 0]);
-  assert.deepEqual(r.vouchers.map((v) => [v.label, v.count]), [['Реклама: Pmax | Local', 1], ['Сайт — источник не записан', 1]]);
+  assert.deepEqual(r.vouchers.map((v) => [v.label, v.count]), [['Reklama: Pmax | Local', 1], ['Web — zdroj není zaznamenán', 1]]);
 });
 
 test('затраты: Google ADS / Meta ADS — сама реклама, остальное — гонорары', () => {

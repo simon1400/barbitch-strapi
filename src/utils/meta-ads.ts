@@ -43,7 +43,7 @@ export async function fetchMetaSpend(cfg: MetaConfig, range: { from: string; to:
     const json: any = await res.json().catch(() => null);
     if (!res.ok || !json || !Array.isArray(json.data)) {
       const e = json?.error;
-      throw new Error(`Meta ${res.status}: ${e?.message || 'неожиданный ответ'}${e?.code ? ` (code ${e.code})` : ''}`.slice(0, 300));
+      throw new Error(`Meta ${res.status}: ${e?.message || 'neočekávaná odpověď'}${e?.code ? ` (code ${e.code})` : ''}`.slice(0, 300));
     }
     for (const r of json.data) {
       rows.push({
@@ -61,5 +61,5 @@ export async function fetchMetaSpend(cfg: MetaConfig, range: { from: string; to:
     after = json.paging?.next ? json.paging?.cursors?.after || '' : '';
     if (!after) return rows;
   }
-  throw new Error('Meta: слишком много страниц');
+  throw new Error('Meta: příliš mnoho stránek');
 }

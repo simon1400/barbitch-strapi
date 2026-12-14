@@ -15,7 +15,7 @@ const requireStaff = (ctx) => {
   // слияние/удаление карточек клиентов — владелец и администраторы
   if (!session || !ALLOWED_ROLES.has(session.role)) {
     ctx.status = 401;
-    ctx.body = { error: { status: 401, code: 'unauthorized', message: 'Доступ только для владельца и администраторов' } };
+    ctx.body = { error: { status: 401, code: 'unauthorized', message: 'Přístup jen pro majitele a administrátorky' } };
     return null;
   }
   return session;

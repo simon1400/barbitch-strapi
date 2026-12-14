@@ -115,9 +115,9 @@ const fmtDay = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.sl
 /** Месяц YYYY-MM → [первый, последний день]. */
 export const monthRange = (month: unknown): [string, string] => {
   const m = String(month ?? '').trim();
-  if (!/^\d{4}-\d{2}$/.test(m)) throw new ScheduleError(400, 'bad_month', 'Месяц — ГГГГ-ММ');
+  if (!/^\d{4}-\d{2}$/.test(m)) throw new ScheduleError(400, 'bad_month', 'Měsíc — RRRR-MM');
   const [y, mo] = m.split('-').map(Number);
-  if (mo < 1 || mo > 12 || y < 2025 || y > 2100) throw new ScheduleError(400, 'bad_month', 'Месяц — ГГГГ-ММ');
+  if (mo < 1 || mo > 12 || y < 2025 || y > 2100) throw new ScheduleError(400, 'bad_month', 'Měsíc — RRRR-MM');
   const first = `${m}-01`;
   const last = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
   return [first, last];
@@ -131,15 +131,15 @@ export const normalizeDay = (raw: any, { allowTemplate = false } = {}) => {
   const state = String(raw?.state ?? '');
   if (allowTemplate && state === 'template') return { state: 'template' };
   if (!(DAY_STATES as readonly string[]).includes(state)) {
-    throw new ScheduleError(400, 'bad_state', 'День: выходной, весь день или часы');
+    throw new ScheduleError(400, 'bad_state', 'Den: volný den, celý den nebo hodiny');
   }
   if (state !== 'hours') return { state };
   const from = Number(raw?.from);
   const to = Number(raw?.to);
   if (!Number.isInteger(from) || !Number.isInteger(to) || from % STEP || to % STEP || from < 0 || to > 1440) {
-    throw new ScheduleError(400, 'bad_hours', 'Часы — с шагом 15 минут');
+    throw new ScheduleError(400, 'bad_hours', 'Hodiny — krok 15 minut');
   }
-  if (to <= from) throw new ScheduleError(400, 'bad_hours', 'Конец смены раньше начала');
+  if (to <= from) throw new ScheduleError(400, 'bad_hours', 'Konec směny je dříve než začátek');
   return { state, from, to };
 };
 
@@ -162,12 +162,12 @@ export const sameDay = (a: any, b: any) => {
 /** Шаблон недели: все 7 дней обязательны. */
 export const normalizeTemplateDays = (raw: any) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new ScheduleError(400, 'bad_template', 'Нет дней недели');
+    throw new ScheduleError(400, 'bad_template', 'Chybí dny v týdnu');
   }
   const out = {};
   for (let i = 0; i <= 6; i++) {
     const key = String(i);
-    if (!hasOwn(raw, key)) throw new ScheduleError(400, 'bad_template', `Заполните день: ${DOW_CS[i]}`);
+    if (!hasOwn(raw, key)) throw new ScheduleError(400, 'bad_template', `Vyplňte den: ${DOW_CS[i]}`);
     out[key] = normalizeDay(raw[key]);
   }
   return out;
@@ -175,7 +175,7 @@ export const normalizeTemplateDays = (raw: any) => {
 
 export const normalizeNote = (raw: unknown) => {
   const note = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  if (note.length > MAX_NOTE) throw new ScheduleError(400, 'note_too_long', `Заметка длиннее ${MAX_NOTE} символов`);
+  if (note.length > MAX_NOTE) throw new ScheduleError(400, 'note_too_long', `Poznámka je delší než ${MAX_NOTE} znaků`);
   return note;
 };
 
@@ -303,7 +303,7 @@ const sameInstant = (a: unknown, b: unknown): boolean => {
 export const assertBase = (base: unknown, current: any) => {
   if (base === undefined) return;
   if (!sameInstant(base, current?.updatedAt ?? null)) {
-    throw new ScheduleError(409, 'schedule_changed', 'План этого мастера только что изменили в другом окне — обновите страницу');
+    throw new ScheduleError(409, 'schedule_changed', 'Plán tohoto mastera byl právě změněn v jiném okně — obnovte stránku');
   }
 };
 
@@ -313,16 +313,16 @@ export const assertBase = (base: unknown, current: any) => {
  */
 export const normalizeChanges = (body: any, today: string) => {
   const list = Array.isArray(body?.changes) ? body.changes : null;
-  if (!list || !list.length) throw new ScheduleError(400, 'no_changes', 'Не выбрано ни одного дня');
-  if (list.length > MAX_CHANGES) throw new ScheduleError(400, 'too_many_changes', `Не больше ${MAX_CHANGES} дней за раз`);
+  if (!list || !list.length) throw new ScheduleError(400, 'no_changes', 'Není vybrán žádný den');
+  if (list.length > MAX_CHANGES) throw new ScheduleError(400, 'too_many_changes', `Najednou nejvýše ${MAX_CHANGES} dní`);
   const seen = new Set();
   const out = [];
   for (const c of list) {
     const date = String(c?.date ?? '').trim();
-    if (!isValidYmd(date)) throw new ScheduleError(400, 'bad_date', 'Дата — ГГГГ-ММ-ДД');
-    if (date < today) throw new ScheduleError(400, 'date_in_past', 'Прошедшие дни не меняются');
-    if (date > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ScheduleError(400, 'date_too_far', 'Дата слишком далеко в будущем');
-    if (seen.has(date)) throw new ScheduleError(400, 'duplicate_date', 'Дата повторяется');
+    if (!isValidYmd(date)) throw new ScheduleError(400, 'bad_date', 'Datum — RRRR-MM-DD');
+    if (date < today) throw new ScheduleError(400, 'date_in_past', 'Uplynulé dny se nemění');
+    if (date > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ScheduleError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
+    if (seen.has(date)) throw new ScheduleError(400, 'duplicate_date', 'Datum se opakuje');
     seen.add(date);
     out.push({ date, day: normalizeDay(c, { allowTemplate: true }) });
   }
@@ -401,9 +401,9 @@ export default {
 
   async _master(documentId: unknown) {
     const id = String(documentId ?? '').trim();
-    if (!DOC_ID.test(id)) throw new ScheduleError(404, 'master_not_found', 'Мастер не найден');
+    if (!DOC_ID.test(id)) throw new ScheduleError(404, 'master_not_found', 'Master nenalezen');
     const p = await strapi.documents(PERSONAL_UID).findOne({ documentId: id, status: 'published', fields: PERSON_FIELDS });
-    if (!isPlannedMaster(p)) throw new ScheduleError(404, 'master_not_found', 'Мастер не найден или не работает в календаре');
+    if (!isPlannedMaster(p)) throw new ScheduleError(404, 'master_not_found', 'Master nenalezen nebo v kalendáři nepracuje');
     return p;
   },
 
@@ -728,7 +728,7 @@ export default {
     let to;
     if (body?.template) {
       const tFrom = String(body.template.from ?? '').trim();
-      if (!isValidYmd(tFrom)) throw new ScheduleError(400, 'bad_date', 'Дата начала — ГГГГ-ММ-ДД');
+      if (!isValidYmd(tFrom)) throw new ScheduleError(400, 'bad_date', 'Datum začátku — RRRR-MM-DD');
       const days = normalizeTemplateDays(body.template.days);
       next = { ...cur, templates: [...cur.templates.filter((t) => t.from < tFrom), { from: tFrom, days }] };
       from = tFrom;
@@ -752,13 +752,13 @@ export default {
 
   /** Шаблон недели с даты `from` (руководство). Более поздние шаблоны он перекрывает. */
   async saveTemplate({ session, personal, body, now = new Date() }) {
-    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Шаблон меняет только руководство');
+    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Šablonu mění jen vedení');
     const person = await this._master(personal);
     const today = PRAGUE_DAY.format(now);
     const from = String(body?.from ?? '').trim();
-    if (!isValidYmd(from)) throw new ScheduleError(400, 'bad_date', 'Дата начала — ГГГГ-ММ-ДД');
-    if (from < today) throw new ScheduleError(400, 'date_in_past', 'Шаблон действует с сегодняшнего дня или позже');
-    if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ScheduleError(400, 'date_too_far', 'Дата слишком далеко в будущем');
+    if (!isValidYmd(from)) throw new ScheduleError(400, 'bad_date', 'Datum začátku — RRRR-MM-DD');
+    if (from < today) throw new ScheduleError(400, 'date_in_past', 'Šablona platí ode dneška nebo později');
+    if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ScheduleError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
     const days = normalizeTemplateDays(body?.days);
 
     const doc = await this._scheduleOf(person.documentId);
@@ -845,21 +845,21 @@ export default {
 
   /** Решение руководства по предложению администратора. */
   async decide({ session, personal, date, body, now = new Date() }) {
-    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Согласует только руководство');
+    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Schvaluje jen vedení');
     const status = body?.status;
     if (status !== 'approved' && status !== 'rejected') {
-      throw new ScheduleError(400, 'bad_status', 'Решение — approved или rejected');
+      throw new ScheduleError(400, 'bad_status', 'Rozhodnutí — approved nebo rejected');
     }
     const person = await this._master(personal);
     const d = String(date ?? '').trim();
-    if (!isValidYmd(d)) throw new ScheduleError(400, 'bad_date', 'Дата — ГГГГ-ММ-ДД');
+    if (!isValidYmd(d)) throw new ScheduleError(400, 'bad_date', 'Datum — RRRR-MM-DD');
     const doc = await this._scheduleOf(person.documentId);
     const cur = toSchedule(doc);
     const req = cur?.requests?.[d];
-    if (!req) throw new ScheduleError(404, 'request_not_found', 'Предложения на этот день уже нет');
+    if (!req) throw new ScheduleError(404, 'request_not_found', 'Návrh na tento den už neexistuje');
     const today = PRAGUE_DAY.format(now);
     if (status === 'approved' && d < today) {
-      throw new ScheduleError(409, 'request_expired', 'День уже прошёл — предложение можно только отклонить');
+      throw new ScheduleError(409, 'request_expired', 'Den už uplynul — návrh lze jen zamítnout');
     }
     const requests = { ...cur.requests };
     delete requests[d];
@@ -1010,16 +1010,16 @@ export default {
 
   /** Удалить будущие блоки выбранных старых серий (только тех, что план покрывает) в пределах окна записи. */
   async replaceLegacy({ session, personal, body, now = new Date() }) {
-    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Старые блоки заменяет только руководство');
+    if (!isManagement(session)) throw new ScheduleError(403, 'management_only', 'Staré bloky nahrazuje jen vedení');
     const keys = Array.isArray(body?.keys) ? body.keys.map(String) : [];
-    if (!keys.length) throw new ScheduleError(400, 'no_keys', 'Не выбрано ни одной серии');
+    if (!keys.length) throw new ScheduleError(400, 'no_keys', 'Není vybrána žádná série');
     const person = await this._master(personal);
     const today = PRAGUE_DAY.format(now);
     const { items, horizon } = await this.legacyCandidates({ personal: person.documentId, now });
     const byKey = new Map(items.map((i) => [i.key, i]));
     const bad = keys.filter((k) => !byKey.has(k));
     if (bad.length) {
-      throw new ScheduleError(409, 'legacy_not_covered', 'Серия не покрыта планом или уже удалена — обновите список');
+      throw new ScheduleError(409, 'legacy_not_covered', 'Série není pokrytá plánem nebo už je smazaná — obnovte seznam');
     }
     let deleted = 0;
     for (const k of keys) {

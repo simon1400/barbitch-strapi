@@ -52,12 +52,12 @@ const BLACKLIST_REASON_MAX = 500;
 
 export const normalizeBlacklistReason = (input) => {
   const raw = String(input ?? '').trim();
-  if (!raw) throw new DedupeError(400, 'reason_required', 'Укажите причину блокировки');
+  if (!raw) throw new DedupeError(400, 'reason_required', 'Uveďte důvod blokace');
   const m = /^([a-z_]+)(?:\s*:\s*([\s\S]*))?$/.exec(raw);
   if (m && BLACKLIST_REASON_KEYS.includes(m[1])) {
     const comment = (m[2] || '').trim();
     if (m[1] === 'other' && !comment)
-      throw new DedupeError(400, 'comment_required', 'Для «Другое» нужен комментарий');
+      throw new DedupeError(400, 'comment_required', 'U „Jiné“ je potřeba komentář');
     return (comment ? `${m[1]}: ${comment}` : m[1]).slice(0, BLACKLIST_REASON_MAX);
   }
   return raw.slice(0, BLACKLIST_REASON_MAX);
@@ -302,14 +302,14 @@ export default {
    */
   async merge({ primaryDocId, docIds, actorName, renameBookings = true }) {
     const dups = [...new Set((docIds || []).filter((d) => d && d !== primaryDocId))];
-    if (!primaryDocId) throw new DedupeError(400, 'primary_required', 'Не выбрана главная карточка');
-    if (dups.length === 0) throw new DedupeError(400, 'nothing_to_merge', 'Не выбраны карточки для слияния');
+    if (!primaryDocId) throw new DedupeError(400, 'primary_required', 'Není vybrána hlavní karta');
+    if (dups.length === 0) throw new DedupeError(400, 'nothing_to_merge', 'Nejsou vybrány karty ke sloučení');
 
     const rows = await this.rowsByDocIds([primaryDocId, ...dups]);
     const primary = rows.find((r) => r.document_id === primaryDocId);
-    if (!primary) throw new DedupeError(404, 'client_not_found', 'Главная карточка не найдена');
+    if (!primary) throw new DedupeError(404, 'client_not_found', 'Hlavní karta nenalezena');
     const dupRows = rows.filter((r) => r.document_id !== primaryDocId);
-    if (dupRows.length === 0) throw new DedupeError(404, 'client_not_found', 'Карточки для слияния не найдены');
+    if (dupRows.length === 0) throw new DedupeError(404, 'client_not_found', 'Karty ke sloučení nenalezeny');
 
     const dupIds = dupRows.map((r) => r.id);
     const moved = {};
@@ -455,13 +455,13 @@ export default {
   /** правка контактов карточки + распространение имени на брони календаря */
   async updateClient({ docId, patch, actorName, renameBookings = true }) {
     const row = (await this.rowsByDocIds([docId]))[0];
-    if (!row) throw new DedupeError(404, 'client_not_found', 'Карточка не найдена');
+    if (!row) throw new DedupeError(404, 'client_not_found', 'Karta nenalezena');
 
     const data = {};
     const str = (v) => (v === null || v === undefined ? null : String(v).trim() || null);
     if ('name' in patch) {
       const n = str(patch.name);
-      if (!n) throw new DedupeError(400, 'name_required', 'Имя не может быть пустым');
+      if (!n) throw new DedupeError(400, 'name_required', 'Jméno nesmí být prázdné');
       data.name = n;
     }
     if ('phone' in patch) {
@@ -474,14 +474,14 @@ export default {
       else {
         const norm = normalizePhone(p);
         if (norm.replace(/\D/g, '').length < 9)
-          throw new DedupeError(400, 'bad_phone', 'Некорректный телефон');
+          throw new DedupeError(400, 'bad_phone', 'Neplatný telefon');
         data.phone = norm;
       }
     }
     if ('email' in patch) {
       const e = str(patch.email);
       if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
-        throw new DedupeError(400, 'bad_email', 'Некорректный e-mail');
+        throw new DedupeError(400, 'bad_email', 'Neplatný e-mail');
       data.email = e ? e.toLowerCase() : null;
     }
     if ('notes' in patch) data.notes = str(patch.notes);
@@ -595,12 +595,12 @@ export default {
    */
   async setBlacklist({ docIds, blacklisted, reason, actorName }) {
     const ids = (docIds || []).filter(Boolean);
-    if (!ids.length) throw new DedupeError(400, 'nothing_selected', 'Не выбраны карточки');
+    if (!ids.length) throw new DedupeError(400, 'nothing_selected', 'Nejsou vybrány karty');
     // причину проверяем ДО чтения базы: без неё запрос бессмыслен при любых карточках
     const on = Boolean(blacklisted);
     const cleanReason = on ? normalizeBlacklistReason(reason) : null;
     const rows = await this.rowsByDocIds(ids);
-    if (!rows.length) throw new DedupeError(404, 'client_not_found', 'Карточки не найдены');
+    if (!rows.length) throw new DedupeError(404, 'client_not_found', 'Karty nenalezeny');
 
     const patch = { blacklisted: on, blacklist_reason: cleanReason, updated_at: new Date() };
     const n = await this.knex()('clients')
@@ -639,13 +639,13 @@ export default {
 
   async ignore({ docIds, actorName, note }) {
     const key = groupKeyOf((docIds || []).filter(Boolean));
-    if (!key) throw new DedupeError(400, 'nothing_selected', 'Не выбрана группа');
+    if (!key) throw new DedupeError(400, 'nothing_selected', 'Není vybrána skupina');
     await this.log('ignore', { groupKey: key, mergedDocIds: docIds, actorName, details: { note: note || null } });
     return { ok: true, key };
   },
 
   async unignore({ groupKey, actorName }) {
-    if (!groupKey) throw new DedupeError(400, 'nothing_selected', 'Не выбрана группа');
+    if (!groupKey) throw new DedupeError(400, 'nothing_selected', 'Není vybrána skupina');
     await this.log('unignore', { groupKey, mergedDocIds: groupKey.split('|'), actorName, details: {} });
     return { ok: true, key: groupKey };
   },

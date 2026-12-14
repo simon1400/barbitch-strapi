@@ -227,10 +227,10 @@ export const birthToStore = (raw: unknown, todayYear: number): string => {
   const dmy = DMY.exec(s);
   if (dmy) [d, m, y] = [Number(dmy[1]), Number(dmy[2]), Number(dmy[3])];
   else if (YMD.test(s)) [y, m, d] = s.split('-').map(Number);
-  else throw new StaffError(400, 'bad_birth', 'Дата рождения — ДД.ММ.ГГГГ');
-  if (!isRealDate(y, m, d)) throw new StaffError(400, 'bad_birth', 'Такой даты нет');
+  else throw new StaffError(400, 'bad_birth', 'Datum narození — DD.MM.RRRR');
+  if (!isRealDate(y, m, d)) throw new StaffError(400, 'bad_birth', 'Takové datum neexistuje');
   if (y < MIN_BIRTH_YEAR || y > todayYear - MIN_AGE) {
-    throw new StaffError(400, 'bad_birth', 'Проверьте год рождения');
+    throw new StaffError(400, 'bad_birth', 'Zkontrolujte rok narození');
   }
   return `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
 };
@@ -260,7 +260,7 @@ export const pickPrivate = (oficial: any) => {
 const asString = (v: unknown, key: string): string => {
   if (v == null) return '';
   if (typeof v !== 'string' && typeof v !== 'number') {
-    throw new StaffError(400, 'bad_field', `Поле ${key}: ожидается текст`);
+    throw new StaffError(400, 'bad_field', `Pole ${key}: očekává se text`);
   }
   return String(v);
 };
@@ -271,11 +271,11 @@ const asString = (v: unknown, key: string): string => {
  * Возвращает полный набор полей и список изменённых ключей.
  */
 export const normalizePrivate = (data: any, current: any, todayYear: number) => {
-  if (!isPlain(data)) throw new StaffError(400, 'bad_data', 'Нет данных для сохранения');
+  if (!isPlain(data)) throw new StaffError(400, 'bad_data', 'Žádná data k uložení');
   const keys = Object.keys(data);
-  if (!keys.length) throw new StaffError(400, 'nothing_to_save', 'Нет данных для сохранения');
+  if (!keys.length) throw new StaffError(400, 'nothing_to_save', 'Žádná data k uložení');
   for (const k of keys) {
-    if (!hasOwn(PRIVATE_FIELDS, k)) throw new StaffError(400, 'bad_field', `Неизвестное поле: ${k}`);
+    if (!hasOwn(PRIVATE_FIELDS, k)) throw new StaffError(400, 'bad_field', `Neznámé pole: ${k}`);
   }
   const cur = pickPrivate(current);
   const next = { ...cur };
@@ -285,16 +285,16 @@ export const normalizePrivate = (data: any, current: any, todayYear: number) => 
     if (k === 'dateBirth') v = birthToStore(raw, todayYear);
     else if (k === 'phone' || k === 'emergencyPhone') {
       v = normalizePhone(raw);
-      if (v && !PHONE.test(v)) throw new StaffError(400, 'bad_phone', `${PRIVATE_FIELDS[k].cs}: неверный номер`);
+      if (v && !PHONE.test(v)) throw new StaffError(400, 'bad_phone', `${PRIVATE_FIELDS[k].cs}: neplatné číslo`);
     } else if (k === 'email') {
       v = raw.trim().toLowerCase();
-      if (v && (!EMAIL.test(v) || v.length > MAX_TEXT)) throw new StaffError(400, 'bad_email', 'Неверный e-mail');
+      if (v && (!EMAIL.test(v) || v.length > MAX_TEXT)) throw new StaffError(400, 'bad_email', 'Neplatný e-mail');
     } else if (k === 'bankAccount') {
       v = cleanText(raw).toUpperCase();
-      if (v && !/^[0-9A-Z/ -]{5,40}$/.test(v)) throw new StaffError(400, 'bad_bank', 'Номер счёта — цифры, «-», «/» или IBAN');
+      if (v && !/^[0-9A-Z/ -]{5,40}$/.test(v)) throw new StaffError(400, 'bad_bank', 'Číslo účtu — číslice, „-“, „/“ nebo IBAN');
     } else {
       v = cleanText(raw);
-      if (v.length > MAX_TEXT) throw new StaffError(400, 'too_long', `${PRIVATE_FIELDS[k].cs}: не длиннее ${MAX_TEXT} символов`);
+      if (v.length > MAX_TEXT) throw new StaffError(400, 'too_long', `${PRIVATE_FIELDS[k].cs}: nejvýše ${MAX_TEXT} znaků`);
     }
     next[k] = v;
   }
@@ -305,17 +305,17 @@ export const normalizePrivate = (data: any, current: any, todayYear: number) => 
 /** Целое в границах: число или строка из цифр. */
 const intIn = (v: unknown, min: number, max: number, code: string, label: string): number => {
   const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
-  if (!/^-?\d+$/.test(s)) throw new StaffError(400, code, `${label}: целое число`);
+  if (!/^-?\d+$/.test(s)) throw new StaffError(400, code, `${label}: celé číslo`);
   const n = Number(s);
-  if (!Number.isSafeInteger(n) || n < min || n > max) throw new StaffError(400, code, `${label}: от ${min} до ${max}`);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new StaffError(400, code, `${label}: od ${min} do ${max}`);
   return n;
 };
 
 const onlyKeys = (data: any, allowed: string[]) => {
-  if (!isPlain(data)) throw new StaffError(400, 'bad_data', 'Нет данных для сохранения');
+  if (!isPlain(data)) throw new StaffError(400, 'bad_data', 'Žádná data k uložení');
   const keys = Object.keys(data);
-  if (!keys.length) throw new StaffError(400, 'nothing_to_save', 'Нет данных для сохранения');
-  for (const k of keys) if (!allowed.includes(k)) throw new StaffError(400, 'bad_field', `Поле ${k} в этой секции не меняется`);
+  if (!keys.length) throw new StaffError(400, 'nothing_to_save', 'Žádná data k uložení');
+  for (const k of keys) if (!allowed.includes(k)) throw new StaffError(400, 'bad_field', `Pole ${k} se v této sekci nemění`);
   return keys;
 };
 
@@ -329,16 +329,16 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
   const patch: Record<string, any> = {};
   if (keys.includes('position')) {
     const v = String(data.position ?? '');
-    if (!hasOwn(POSITIONS, v)) throw new StaffError(400, 'bad_position', 'Неизвестная должность');
+    if (!hasOwn(POSITIONS, v)) throw new StaffError(400, 'bad_position', 'Neznámá pozice');
     patch.position = v;
   }
   // «Работает и мастером» (s249) — у управляющей и (s325) администратора; смена должности
   // на ту, где флага не бывает, его снимает
   const positionAfter = hasOwn(patch, 'position') ? patch.position : current?.position;
   if (keys.includes('alsoMaster')) {
-    if (typeof data.alsoMaster !== 'boolean') throw new StaffError(400, 'bad_field', 'Работает и мастером — да или нет');
+    if (typeof data.alsoMaster !== 'boolean') throw new StaffError(400, 'bad_field', 'Pracuje i jako master — ano nebo ne');
     if (data.alsoMaster && !canAlsoBeMaster(positionAfter)) {
-      throw new StaffError(409, 'also_master_manager_only', 'Работать и мастером может только управляющая или администратор');
+      throw new StaffError(409, 'also_master_manager_only', 'Pracovat i jako master může jen manažerka nebo administrátorka');
     }
     patch.alsoMaster = data.alsoMaster;
   } else if (!canAlsoBeMaster(positionAfter) && current?.alsoMaster === true) {
@@ -346,7 +346,7 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
   }
   if (keys.includes('tier')) {
     const v = String(data.tier ?? '');
-    if (!hasOwn(TIERS, v)) throw new StaffError(400, 'bad_tier', 'Уровень — senior или junior');
+    if (!hasOwn(TIERS, v)) throw new StaffError(400, 'bad_tier', 'Úroveň — senior nebo junior');
     patch.tier = v;
   }
   if (keys.includes('hiredAt')) {
@@ -354,8 +354,8 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
     if (raw == null || raw === '') patch.hiredAt = null;
     else {
       const v = String(raw).trim();
-      if (!isValidYmd(v)) throw new StaffError(400, 'bad_date', 'Дата в формате ГГГГ-ММ-ДД');
-      if (v < MIN_HIRED || v > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'bad_date', 'Проверьте дату приёма');
+      if (!isValidYmd(v)) throw new StaffError(400, 'bad_date', 'Datum ve formátu RRRR-MM-DD');
+      if (v < MIN_HIRED || v > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'bad_date', 'Zkontrolujte datum nástupu');
       patch.hiredAt = v;
     }
   }
@@ -363,12 +363,12 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
   // `leftAt` у них пуст, и без даты не сработает стирание через 3 года (§8.2).
   // Работающему уход ставится действием «Завершить работу» (ставки, учётка, план).
   if (keys.includes('leftAt')) {
-    if (!isLeft(current)) throw new StaffError(409, 'staff_not_left', 'Дата ухода ставится действием «Завершить работу»');
-    if (data.leftAt == null || data.leftAt === '') throw new StaffError(400, 'bad_date', 'Укажите дату ухода');
+    if (!isLeft(current)) throw new StaffError(409, 'staff_not_left', 'Datum odchodu se zadává akcí „Ukončit práci“');
+    if (data.leftAt == null || data.leftAt === '') throw new StaffError(400, 'bad_date', 'Uveďte datum odchodu');
     const hired = hasOwn(patch, 'hiredAt') ? patch.hiredAt : ymdOf(current?.hiredAt);
     patch.leftAt = normalizeLeftAt(data.leftAt, hired, today);
   } else if (patch.hiredAt && ymdOf(current?.leftAt) && patch.hiredAt > ymdOf(current?.leftAt)) {
-    throw new StaffError(400, 'bad_date', 'Дата приёма позже даты ухода');
+    throw new StaffError(400, 'bad_date', 'Datum nástupu je později než datum odchodu');
   }
   const before = (k: string) =>
     k === 'hiredAt' || k === 'leftAt'
@@ -387,7 +387,7 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
 /** Секция «Запись»: приоритет мастера на сайте (порядок колонки — «Pořadí» календаря, услуги — Каталог). */
 export const normalizeBooking = (data: any, current: any) => {
   onlyKeys(data, ['bookingPriority']);
-  const v = intIn(data.bookingPriority, PRIORITY_MIN, PRIORITY_MAX, 'bad_priority', 'Приоритет');
+  const v = intIn(data.bookingPriority, PRIORITY_MIN, PRIORITY_MAX, 'bad_priority', 'Priorita');
   const from = current?.bookingPriority ?? 0;
   return { patch: { bookingPriority: v }, changes: from === v ? [] : [{ key: 'bookingPriority', from, to: v }] };
 };
@@ -398,7 +398,7 @@ const YM_RE = /^(20\d{2})-(0[1-9]|1[0-2])$/;
 export const normalizeYm = (raw: unknown, code: string, label: string): string | null => {
   if (raw == null || raw === '') return null;
   const v = String(raw).trim();
-  if (!YM_RE.test(v)) throw new StaffError(400, code, `${label} — месяц в формате ГГГГ-ММ`);
+  if (!YM_RE.test(v)) throw new StaffError(400, code, `${label} — měsíc ve formátu RRRR-MM`);
   return v;
 };
 
@@ -429,42 +429,42 @@ export const payrollGroupOf = (doc: any) => {
 export const normalizePay = (data: any, current: any) => {
   const keys = onlyKeys(data, ['ratePercent', 'excessThreshold', 'dualRole', 'dualRoleUntil', 'managerSince', 'managerUntil']);
   const patch: Record<string, any> = {};
-  if (keys.includes('ratePercent')) patch.ratePercent = intIn(data.ratePercent, 0, 100, 'bad_percent', 'Доля мастера, %');
+  if (keys.includes('ratePercent')) patch.ratePercent = intIn(data.ratePercent, 0, 100, 'bad_percent', 'Podíl mastera, %');
   if (keys.includes('excessThreshold')) {
-    patch.excessThreshold = intIn(data.excessThreshold, 0, THRESHOLD_MAX, 'bad_threshold', 'Порог');
+    patch.excessThreshold = intIn(data.excessThreshold, 0, THRESHOLD_MAX, 'bad_threshold', 'Práh');
   }
   const group = payrollGroupOf(current);
   if (keys.includes('dualRole')) {
-    if (typeof data.dualRole !== 'boolean') throw new StaffError(400, 'bad_dual_role', 'Совместитель — да или нет');
+    if (typeof data.dualRole !== 'boolean') throw new StaffError(400, 'bad_dual_role', 'Kombinovaná role — ano nebo ne');
     patch.dualRole = data.dualRole ? 'yes' : null;
   }
-  if (keys.includes('dualRoleUntil')) patch.dualRoleUntil = normalizeYm(data.dualRoleUntil, 'bad_month', 'Совмещение до');
+  if (keys.includes('dualRoleUntil')) patch.dualRoleUntil = normalizeYm(data.dualRoleUntil, 'bad_month', 'Kombinovaná role do');
   const dualAfter = hasOwn(patch, 'dualRole') ? patch.dualRole === 'yes' : group.dualRole;
   // без совмещения «до» не бывает — снимаем вместе с признаком
   if (!dualAfter) {
     if (hasOwn(patch, 'dualRoleUntil') && patch.dualRoleUntil) {
-      throw new StaffError(400, 'bad_month', '«Совмещение до» — только у совместителя');
+      throw new StaffError(400, 'bad_month', '„Kombinovaná role do“ — jen u kombinované role');
     }
     if (group.dualRoleUntil) patch.dualRoleUntil = null;
   }
   if (keys.includes('managerSince')) {
-    patch.managerSince = normalizeYm(data.managerSince, 'bad_month', 'Управляющая с');
+    patch.managerSince = normalizeYm(data.managerSince, 'bad_month', 'Manažerka od');
     if (patch.managerSince && current?.position !== 'manager') {
-      throw new StaffError(409, 'not_manager', 'Оклад управляющей — только у должности «управляющая»');
+      throw new StaffError(409, 'not_manager', 'Měsíční plat manažerky — jen u pozice „manažerka“');
     }
   }
   // «Управляющая по» — без «с» не бывает; задать можно и после смены должности (роль упразднена)
-  if (keys.includes('managerUntil')) patch.managerUntil = normalizeYm(data.managerUntil, 'bad_month', 'Управляющая по');
+  if (keys.includes('managerUntil')) patch.managerUntil = normalizeYm(data.managerUntil, 'bad_month', 'Manažerka do');
   const sinceAfter = hasOwn(patch, 'managerSince') ? patch.managerSince : group.managerSince;
   if (!sinceAfter) {
     if (hasOwn(patch, 'managerUntil') && patch.managerUntil) {
-      throw new StaffError(400, 'bad_month', '«Управляющая по» — только вместе с «Управляющая с»');
+      throw new StaffError(400, 'bad_month', '„Manažerka do“ — jen spolu s „Manažerka od“');
     }
     if (group.managerUntil) patch.managerUntil = null;
   } else {
     const untilAfter = hasOwn(patch, 'managerUntil') ? patch.managerUntil : group.managerUntil;
     if (untilAfter && untilAfter < sinceAfter) {
-      throw new StaffError(400, 'bad_month', '«Управляющая по» не может быть раньше «Управляющая с»');
+      throw new StaffError(400, 'bad_month', '„Manažerka do“ nemůže být dříve než „Manažerka od“');
     }
   }
   const before = (k: string) => {
@@ -518,22 +518,22 @@ const monthStart = (ymd: string) => `${ymd.slice(0, 7)}-01`;
 export const planNewRate = (rates: any[], input: any, today: string) => {
   const b = input || {};
   const typeWork = String(b.typeWork ?? '');
-  if (typeWork !== 'hpp' && typeWork !== 'dpp') throw new StaffError(400, 'bad_type_work', 'Тип договора — HPP или DPP');
-  const rate = intIn(b.rate, 1, RATE_MAX, 'bad_rate', typeWork === 'hpp' ? 'Месячная ставка' : 'Почасовая ставка');
+  if (typeWork !== 'hpp' && typeWork !== 'dpp') throw new StaffError(400, 'bad_type_work', 'Typ smlouvy — HPP nebo DPP');
+  const rate = intIn(b.rate, 1, RATE_MAX, 'bad_rate', typeWork === 'hpp' ? 'Měsíční sazba' : 'Hodinová sazba');
   let hourlyRate = null;
   if (b.hourlyRate != null && b.hourlyRate !== '') {
-    if (typeWork !== 'hpp') throw new StaffError(400, 'hourly_only_hpp', 'Отдельная почасовая ставка — только у HPP');
-    hourlyRate = intIn(b.hourlyRate, 1, HOURLY_MAX, 'bad_hourly', 'Почасовая ставка');
+    if (typeWork !== 'hpp') throw new StaffError(400, 'hourly_only_hpp', 'Samostatná hodinová sazba — jen u HPP');
+    hourlyRate = intIn(b.hourlyRate, 1, HOURLY_MAX, 'bad_hourly', 'Hodinová sazba');
   }
   const from = String(b.from ?? '').trim();
-  if (!isValidYmd(from)) throw new StaffError(400, 'bad_date', 'Дата начала — ГГГГ-ММ-ДД');
+  if (!isValidYmd(from)) throw new StaffError(400, 'bad_date', 'Datum začátku — RRRR-MM-DD');
   if (from < monthStart(today)) {
-    throw new StaffError(400, 'rate_in_past', 'Ставка вводится не раньше первого числа текущего месяца — прошлые месяцы уже посчитаны');
+    throw new StaffError(400, 'rate_in_past', 'Sazbu lze zadat nejdříve od prvního dne aktuálního měsíce — minulé měsíce už jsou spočítané');
   }
-  if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'date_too_far', 'Дата слишком далеко в будущем');
+  if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
   const latest = (rates || []).map((r) => ymdOf(r?.from) || '').sort().pop() || '';
   if (latest && from <= latest) {
-    throw new StaffError(409, 'rate_overlap', `Последняя ставка начинается ${fmtDay(latest)} — новая должна начинаться позже`);
+    throw new StaffError(409, 'rate_overlap', `Poslední sazba začíná ${fmtDay(latest)} — nová musí začínat později`);
   }
   const dayBefore = addDaysYmd(from, -1);
   const closed = [];
@@ -645,7 +645,7 @@ const CONTRACT_KEYS = ['type', 'from', 'to', 'probationUntil', 'ico', 'note'];
 const optDate = (raw: unknown, label: string): string | null => {
   if (raw == null || raw === '') return null;
   const v = String(raw).trim();
-  if (!isValidYmd(v) || v < MIN_HIRED || v > '2100-12-31') throw new StaffError(400, 'bad_date', `${label} — ГГГГ-ММ-ДД`);
+  if (!isValidYmd(v) || v < MIN_HIRED || v > '2100-12-31') throw new StaffError(400, 'bad_date', `${label} — RRRR-MM-DD`);
   return v;
 };
 
@@ -660,39 +660,39 @@ export const normalizeContract = (data: any, { current = null, others = [], toda
   const cur = current ? pickContract(current) : null;
   const val = (k: string) => (keys.includes(k) ? data[k] : cur?.[k]);
   const type = String(val('type') ?? '');
-  if (!hasOwn(CONTRACT_TYPES, type)) throw new StaffError(400, 'bad_contract_type', 'Тип договора — HPP, DPP или IČO');
-  const from = optDate(val('from'), 'Начало договора');
-  if (!from) throw new StaffError(400, 'bad_date', 'Укажите начало договора');
-  if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'date_too_far', 'Дата слишком далеко в будущем');
-  const to = optDate(val('to'), 'Конец договора');
-  if (to && to < from) throw new StaffError(400, 'bad_date', 'Конец договора раньше начала');
-  let probationUntil = optDate(val('probationUntil'), 'Испытательный срок');
+  if (!hasOwn(CONTRACT_TYPES, type)) throw new StaffError(400, 'bad_contract_type', 'Typ smlouvy — HPP, DPP nebo IČO');
+  const from = optDate(val('from'), 'Začátek smlouvy');
+  if (!from) throw new StaffError(400, 'bad_date', 'Uveďte začátek smlouvy');
+  if (from > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new StaffError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
+  const to = optDate(val('to'), 'Konec smlouvy');
+  if (to && to < from) throw new StaffError(400, 'bad_date', 'Konec smlouvy je dříve než začátek');
+  let probationUntil = optDate(val('probationUntil'), 'Zkušební doba');
   // тип сменили с HPP — испытательный уходит вместе с ним (явно присланный — ошибка)
   if (type !== 'hpp') {
     if (keys.includes('probationUntil') && probationUntil) {
-      throw new StaffError(400, 'probation_only_hpp', 'Испытательный срок — только у HPP');
+      throw new StaffError(400, 'probation_only_hpp', 'Zkušební doba — jen u HPP');
     }
     probationUntil = null;
   }
   if (probationUntil && (probationUntil < from || (to && probationUntil > to))) {
-    throw new StaffError(400, 'bad_date', 'Испытательный срок — внутри договора');
+    throw new StaffError(400, 'bad_date', 'Zkušební doba — v rámci smlouvy');
   }
   let ico = cleanText(val('ico')) || null;
   if (type !== 'ico') {
-    if (keys.includes('ico') && ico) throw new StaffError(400, 'ico_only_ico', 'IČO — только у договора IČO (OSVČ)');
+    if (keys.includes('ico') && ico) throw new StaffError(400, 'ico_only_ico', 'IČO — jen u smlouvy IČO (OSVČ)');
     ico = null;
   } else {
     if (ico) ico = ico.replace(/\s/g, '');
-    if (!ico) throw new StaffError(400, 'ico_required', 'Укажите IČO');
-    if (!icoValid(ico)) throw new StaffError(400, 'bad_ico', 'IČO — 8 цифр с верной контрольной цифрой');
+    if (!ico) throw new StaffError(400, 'ico_required', 'Uveďte IČO');
+    if (!icoValid(ico)) throw new StaffError(400, 'bad_ico', 'IČO — 8 číslic se správnou kontrolní číslicí');
   }
   const note = cleanText(val('note')) || null;
-  if (note && note.length > MAX_CONTRACT_NOTE) throw new StaffError(400, 'too_long', `Заметка — не длиннее ${MAX_CONTRACT_NOTE} символов`);
+  if (note && note.length > MAX_CONTRACT_NOTE) throw new StaffError(400, 'too_long', `Poznámka — nejvýše ${MAX_CONTRACT_NOTE} znaků`);
   const end = to || '9999-12-31';
   const clash = contractsOf(others).find((o) => o.from && o.from <= end && (o.to || '9999-12-31') >= from);
   if (clash) {
-    const span = `${fmtDay(clash.from)}${clash.to ? `–${fmtDay(clash.to)}` : ' (бессрочно)'}`;
-    throw new StaffError(409, 'contract_overlap', `Пересекается с договором ${CONTRACT_TYPES[clash.type]} ${span} — сначала закройте его датой`);
+    const span = `${fmtDay(clash.from)}${clash.to ? `–${fmtDay(clash.to)}` : ' (na dobu neurčitou)'}`;
+    throw new StaffError(409, 'contract_overlap', `Překrývá se se smlouvou ${CONTRACT_TYPES[clash.type]} ${span} — nejdřív ji ukončete datem`);
   }
   const warnings = [];
   if (probationUntil && probationUntil > monthsAfter(from, PROBATION_WARN_MONTHS)) warnings.push('long_probation');
@@ -717,10 +717,10 @@ export const CHECKLIST_POSITIONS = ['master', 'administrator', 'manager'] as con
 export const MAX_CHECKLIST_TITLE = 80;
 /** Стартовый каталог своих пунктов (§8.3, предложенное) — кладётся один раз в пустую коллекцию. */
 export const DEFAULT_CHECKLIST = [
-  'Выданы ключи',
-  'Выдана форма',
-  'Инструктаж по безопасности',
-  'Подписан договор о материальной ответственности',
+  'Předány klíče',
+  'Předán pracovní oděv',
+  'Školení bezpečnosti práce',
+  'Podepsána dohoda o hmotné odpovědnosti',
 ];
 
 /**
@@ -728,19 +728,19 @@ export const DEFAULT_CHECKLIST = [
  * zdravotní průkaz — для мастеров, счёт и экстренный контакт — для всех (§8.2, предложенное).
  */
 export const AUTO_CHECKLIST = [
-  { key: 'account', title: 'Учётка для входа включена', section: 'account', for: 'all' },
-  { key: 'private', title: 'Личные данные (7 основных полей)', section: 'private', for: 'all' },
-  { key: 'bank', title: 'Номер счёта', section: 'private', for: 'all' },
-  { key: 'emergency', title: 'Экстренный контакт', section: 'private', for: 'all' },
-  { key: 'photo', title: 'Фото', section: 'header', for: 'master' },
-  { key: 'id_document', title: 'Паспорт или вид на жительство (действует)', section: 'documents', for: 'all' },
-  { key: 'health', title: 'Zdravotní průkaz (действует)', section: 'documents', for: 'master' },
-  { key: 'contract', title: 'Текущий договор', section: 'contract', for: 'all' },
-  { key: 'contract_doc', title: 'Скан договора (IČO — živnostenský list)', section: 'documents', for: 'all' },
-  { key: 'rate', title: 'Ставка или доля', section: 'pay', for: 'all' },
-  { key: 'calendar', title: 'Колонка в календаре', section: 'booking', for: 'master' },
-  { key: 'services', title: 'Услуги (Каталог)', section: 'booking', for: 'master' },
-  { key: 'schedule', title: 'Шаблон графика', section: 'booking', for: 'master' },
+  { key: 'account', title: 'Přihlašovací účet je zapnutý', section: 'account', for: 'all' },
+  { key: 'private', title: 'Osobní údaje (7 základních polí)', section: 'private', for: 'all' },
+  { key: 'bank', title: 'Číslo účtu', section: 'private', for: 'all' },
+  { key: 'emergency', title: 'Nouzový kontakt', section: 'private', for: 'all' },
+  { key: 'photo', title: 'Foto', section: 'header', for: 'master' },
+  { key: 'id_document', title: 'Pas nebo povolení k pobytu (platné)', section: 'documents', for: 'all' },
+  { key: 'health', title: 'Zdravotní průkaz (platný)', section: 'documents', for: 'master' },
+  { key: 'contract', title: 'Aktuální smlouva', section: 'contract', for: 'all' },
+  { key: 'contract_doc', title: 'Sken smlouvy (IČO — živnostenský list)', section: 'documents', for: 'all' },
+  { key: 'rate', title: 'Sazba nebo podíl', section: 'pay', for: 'all' },
+  { key: 'calendar', title: 'Sloupec v kalendáři', section: 'booking', for: 'master' },
+  { key: 'services', title: 'Služby (Katalog)', section: 'booking', for: 'master' },
+  { key: 'schedule', title: 'Šablona plánu směn', section: 'booking', for: 'master' },
 ] as const;
 
 /** Пункт каталога → чистый вид. positions пусто/мусор — всем. */
@@ -824,22 +824,22 @@ export const normalizeChecklistItem = (data: any, { create = false } = {}) => {
   const out: Record<string, any> = {};
   if (create || keys.includes('title')) {
     const t = cleanText(data.title);
-    if (!t) throw new StaffError(400, 'title_required', 'Название пункта обязательно');
-    if (t.length > MAX_CHECKLIST_TITLE) throw new StaffError(400, 'too_long', `Название — не длиннее ${MAX_CHECKLIST_TITLE} символов`);
+    if (!t) throw new StaffError(400, 'title_required', 'Název položky je povinný');
+    if (t.length > MAX_CHECKLIST_TITLE) throw new StaffError(400, 'too_long', `Název — nejvýše ${MAX_CHECKLIST_TITLE} znaků`);
     out.title = t;
   }
   if (create || keys.includes('positions')) {
     const v = data.positions;
     if (!Array.isArray(v) || !v.length || v.some((x) => !CHECKLIST_POSITIONS.includes(x)) || new Set(v).size !== v.length) {
-      throw new StaffError(400, 'bad_positions', 'Кому пункт — мастер, администратор, управляющая');
+      throw new StaffError(400, 'bad_positions', 'Pro koho je položka — master, administrátorka, manažerka');
     }
     out.positions = CHECKLIST_POSITIONS.filter((x) => v.includes(x));
   }
   if (keys.includes('active')) {
-    if (typeof data.active !== 'boolean') throw new StaffError(400, 'bad_field', 'active — да или нет');
+    if (typeof data.active !== 'boolean') throw new StaffError(400, 'bad_field', 'active — ano nebo ne');
     out.active = data.active;
   }
-  if (keys.includes('order')) out.order = intIn(data.order, 0, 10_000, 'bad_order', 'Порядок');
+  if (keys.includes('order')) out.order = intIn(data.order, 0, 10_000, 'bad_order', 'Pořadí');
   return out;
 };
 
@@ -850,14 +850,14 @@ export const normalizeDocMeta = (body: any, { create = false, fileName = '' } = 
   const out: Record<string, any> = {};
   if (create || hasOwn(b, 'kind')) {
     const kind = b.kind == null || b.kind === '' ? 'other' : String(b.kind);
-    if (!hasOwn(DOC_KINDS, kind)) throw new StaffError(400, 'bad_kind', 'Неизвестный тип документа');
+    if (!hasOwn(DOC_KINDS, kind)) throw new StaffError(400, 'bad_kind', 'Neznámý typ dokumentu');
     out.kind = kind;
   }
   if (create || hasOwn(b, 'title')) {
     let title = cleanText(b.title);
     if (!title && create) title = fileName.replace(/\.[a-z0-9]{1,5}$/i, '') || DOC_KINDS[out.kind || 'other'];
-    if (!title) throw new StaffError(400, 'title_required', 'Название документа обязательно');
-    if (title.length > MAX_TITLE) throw new StaffError(400, 'too_long', `Название — не длиннее ${MAX_TITLE} символов`);
+    if (!title) throw new StaffError(400, 'title_required', 'Název dokumentu je povinný');
+    if (title.length > MAX_TITLE) throw new StaffError(400, 'too_long', `Název — nejvýše ${MAX_TITLE} znaků`);
     out.title = title;
   }
   if (hasOwn(b, 'validUntil')) {
@@ -865,18 +865,18 @@ export const normalizeDocMeta = (body: any, { create = false, fileName = '' } = 
     if (raw == null || raw === '') out.validUntil = null;
     else {
       const v = String(raw).trim();
-      if (!isValidYmd(v) || v < '2000-01-01' || v > '2100-12-31') throw new StaffError(400, 'bad_date', '«Действует до» — ГГГГ-ММ-ДД');
+      if (!isValidYmd(v) || v < '2000-01-01' || v > '2100-12-31') throw new StaffError(400, 'bad_date', '„Platí do“ — RRRR-MM-DD');
       out.validUntil = v;
     }
   }
-  if (!create && !Object.keys(out).length) throw new StaffError(400, 'nothing_to_save', 'Нет данных для сохранения');
+  if (!create && !Object.keys(out).length) throw new StaffError(400, 'nothing_to_save', 'Žádná data k uložení');
   return out;
 };
 
 export const normalizeNoteText = (v: unknown): string => {
   const s = String(v ?? '').replace(/\r\n?/g, '\n').trim();
-  if (!s) throw new StaffError(400, 'note_required', 'Текст заметки пустой');
-  if (s.length > MAX_NOTE) throw new StaffError(400, 'too_long', `Заметка — не длиннее ${MAX_NOTE} символов`);
+  if (!s) throw new StaffError(400, 'note_required', 'Text poznámky je prázdný');
+  if (s.length > MAX_NOTE) throw new StaffError(400, 'too_long', `Poznámka — nejvýše ${MAX_NOTE} znaků`);
   return s;
 };
 
@@ -888,9 +888,9 @@ const sameInstant = (a: unknown, b: unknown): boolean => {
 
 /** Защита от одновременной правки: `base` обязателен и равен updatedAt черновика. */
 export const assertBase = (base: unknown, current: any) => {
-  if (base == null || base === '') throw new StaffError(400, 'base_required', 'Обновите карточку и повторите');
+  if (base == null || base === '') throw new StaffError(400, 'base_required', 'Obnovte kartu a zkuste to znovu');
   if (!sameInstant(base, current?.updatedAt)) {
-    throw new StaffError(409, 'staff_changed', 'Карточку только что изменили в другом окне — обновите страницу');
+    throw new StaffError(409, 'staff_changed', 'Karta byla právě změněna v jiném okně — obnovte stránku');
   }
 };
 
@@ -965,11 +965,11 @@ const NAME_RE = /^\p{L}[\p{L}\p{M} .'’-]*$/u;
 /** Имя сотрудника = логин учётки: пробелы схлопнуты, только буквы и знаки имени. */
 export const normalizeName = (raw: unknown): string => {
   const s = cleanText(raw);
-  if (!s) throw new StaffError(400, 'name_required', 'Укажите имя');
+  if (!s) throw new StaffError(400, 'name_required', 'Uveďte jméno');
   if (s.length < NAME_MIN || s.length > NAME_MAX) {
-    throw new StaffError(400, 'bad_name', `Имя — от ${NAME_MIN} до ${NAME_MAX} символов`);
+    throw new StaffError(400, 'bad_name', `Jméno — od ${NAME_MIN} do ${NAME_MAX} znaků`);
   }
-  if (!NAME_RE.test(s)) throw new StaffError(400, 'bad_name', 'Имя — только буквы, пробел, дефис, точка и апостроф');
+  if (!NAME_RE.test(s)) throw new StaffError(400, 'bad_name', 'Jméno — jen písmena, mezera, pomlčka, tečka a apostrof');
   return s;
 };
 
@@ -986,10 +986,10 @@ export const assertNameFree = (
 ) => {
   const key = lower(name);
   if (cards.some((c) => c.documentId !== exceptDocId && lower(c.name) === key)) {
-    throw new StaffError(409, 'name_taken', 'Сотрудник с таким именем уже есть');
+    throw new StaffError(409, 'name_taken', 'Zaměstnanec s tímto jménem už existuje');
   }
   if (accounts.some((a) => a.id !== exceptAccountId && lower(a.username) === key)) {
-    throw new StaffError(409, 'name_taken', 'Такой логин уже занят другой учёткой');
+    throw new StaffError(409, 'name_taken', 'Toto přihlašovací jméno už používá jiný účet');
   }
 };
 
@@ -1015,44 +1015,44 @@ const CREATE_KEYS = ['name', 'position', 'tier', 'hiredAt', 'ratePercent', 'rate
  * доля мастера, ставка, личные данные — по желанию. Дата приёма по умолчанию — сегодня.
  */
 export const normalizeCreate = (body: any, today: string) => {
-  if (!isPlain(body)) throw new StaffError(400, 'bad_data', 'Нет данных');
-  for (const k of Object.keys(body)) if (!CREATE_KEYS.includes(k)) throw new StaffError(400, 'bad_field', `Неизвестное поле: ${k}`);
+  if (!isPlain(body)) throw new StaffError(400, 'bad_data', 'Žádná data');
+  for (const k of Object.keys(body)) if (!CREATE_KEYS.includes(k)) throw new StaffError(400, 'bad_field', `Neznámé pole: ${k}`);
   const name = normalizeName(body.name);
   const position = String(body.position ?? '');
-  if (!hasOwn(POSITIONS, position)) throw new StaffError(400, 'bad_position', 'Выберите должность');
+  if (!hasOwn(POSITIONS, position)) throw new StaffError(400, 'bad_position', 'Vyberte pozici');
   const master = position === 'master';
   let tier = 'senior';
   if (body.tier != null && body.tier !== '') {
     tier = String(body.tier);
-    if (!hasOwn(TIERS, tier)) throw new StaffError(400, 'bad_tier', 'Уровень — senior или junior');
-    if (!master && tier !== 'senior') throw new StaffError(400, 'bad_tier', 'Уровень junior — только у мастера');
+    if (!hasOwn(TIERS, tier)) throw new StaffError(400, 'bad_tier', 'Úroveň — senior nebo junior');
+    if (!master && tier !== 'senior') throw new StaffError(400, 'bad_tier', 'Úroveň junior — jen u mastera');
   }
   const hiredAt =
     body.hiredAt == null || body.hiredAt === '' ? today : normalizeBasic({ hiredAt: body.hiredAt }, null, today).patch.hiredAt;
   let ratePercent = null;
   if (body.ratePercent != null && body.ratePercent !== '') {
-    if (!master) throw new StaffError(400, 'bad_field', 'Доля от услуг — только у мастера');
-    ratePercent = intIn(body.ratePercent, 0, 100, 'bad_percent', 'Доля мастера, %');
+    if (!master) throw new StaffError(400, 'bad_field', 'Podíl ze služeb — jen u mastera');
+    ratePercent = intIn(body.ratePercent, 0, 100, 'bad_percent', 'Podíl mastera, %');
   }
   const rate = body.rate == null ? null : planNewRate([], body.rate, today).added;
   let privateData = null;
   if (body.private != null) {
-    if (!isPlain(body.private)) throw new StaffError(400, 'bad_data', 'Личные данные — объект полей');
+    if (!isPlain(body.private)) throw new StaffError(400, 'bad_data', 'Osobní údaje — objekt polí');
     // пустые поля формы не считаются «заполненными»
     const filled = Object.fromEntries(Object.entries(body.private).filter(([, v]) => v != null && v !== ''));
     if (Object.keys(filled).length) privateData = normalizePrivate(filled, null, Number(today.slice(0, 4))).next;
   }
-  if (body.account != null && typeof body.account !== 'boolean') throw new StaffError(400, 'bad_field', 'account — да или нет');
+  if (body.account != null && typeof body.account !== 'boolean') throw new StaffError(400, 'bad_field', 'account — ano nebo ne');
   return { name, position, tier, hiredAt, ratePercent, rate, private: privateData, account: body.account !== false };
 };
 
 /** Дата ухода: по умолчанию сегодня; не в будущем (действие делается в последний день или позже) и не раньше приёма. */
 export const normalizeLeftAt = (raw: unknown, hiredAt: string | null, today: string): string => {
   const v = raw == null || raw === '' ? today : String(raw).trim();
-  if (!isValidYmd(v)) throw new StaffError(400, 'bad_date', 'Дата ухода — ГГГГ-ММ-ДД');
-  if (v > today) throw new StaffError(400, 'leave_in_future', 'Дата ухода — не позже сегодняшней: завершите работу в последний день');
+  if (!isValidYmd(v)) throw new StaffError(400, 'bad_date', 'Datum odchodu — RRRR-MM-DD');
+  if (v > today) throw new StaffError(400, 'leave_in_future', 'Datum odchodu — nejpozději dnešní: ukončete práci v poslední den');
   if (v < (hiredAt && hiredAt > MIN_HIRED ? hiredAt : MIN_HIRED)) {
-    throw new StaffError(400, 'bad_date', 'Дата ухода раньше даты приёма');
+    throw new StaffError(400, 'bad_date', 'Datum odchodu je dříve než datum nástupu');
   }
   return v;
 };
@@ -1064,7 +1064,7 @@ export const normalizeLeftAt = (raw: unknown, hiredAt: string | null, today: str
 export const planLeave = (rates: any[], leftAt: string) => {
   const later = (rates || []).map(pickRate).filter((r) => r.from && r.from > leftAt);
   if (later.length) {
-    throw new StaffError(409, 'rate_after_leave', `Есть ставка с ${fmtDay(later[0].from)} — позже даты ухода`);
+    throw new StaffError(409, 'rate_after_leave', `Existuje sazba od ${fmtDay(later[0].from)} — později než datum odchodu`);
   }
   const closed = [];
   const next = (rates || []).map((r) => {
@@ -1230,7 +1230,7 @@ const noteView = (n: any, session: any) => ({
 
 const docIdOf = (v: unknown) => {
   const s = String(v ?? '');
-  if (!DOC_ID.test(s)) throw new StaffError(404, 'staff_not_found', 'Сотрудник не найден');
+  if (!DOC_ID.test(s)) throw new StaffError(404, 'staff_not_found', 'Zaměstnanec nenalezen');
   return s;
 };
 
@@ -1272,7 +1272,7 @@ export default {
       strapi.documents(PERSONAL_UID).findOne({ documentId, status: 'draft', fields: CARD_FIELDS, populate }),
     ]);
     if (!doc || hiddenFromSession(doc.name, this._ownerNames(accounts), session?.role)) {
-      throw new StaffError(404, 'staff_not_found', 'Сотрудник не найден');
+      throw new StaffError(404, 'staff_not_found', 'Zaměstnanec nenalezen');
     }
     return { doc, accounts };
   },
@@ -1644,7 +1644,7 @@ export default {
   async patch({ session, id, body, now = new Date() }: { session: any; id: unknown; body: any; now?: Date }) {
     const section = String(body?.section ?? '');
     if (!['basic', 'booking', 'pay', 'private'].includes(section)) {
-      throw new StaffError(400, 'bad_section', 'Неизвестная секция карточки');
+      throw new StaffError(400, 'bad_section', 'Neznámá sekce karty');
     }
     const today = this._today(now);
     const populate = section === 'private' ? { oficial: true } : {};
@@ -1666,7 +1666,7 @@ export default {
     let result;
     if (section === 'basic') result = normalizeBasic(body?.data, doc, today);
     else if (section === 'booking') {
-      if (!worksAsMaster(doc)) throw new StaffError(409, 'not_master', 'Приоритет записи — только у мастеров');
+      if (!worksAsMaster(doc)) throw new StaffError(409, 'not_master', 'Priorita rezervací — jen u masterů');
       result = normalizeBooking(body?.data, doc);
     } else result = normalizePay(body?.data, doc);
     if (!result.changes.length) return { ...(await this.card({ session, id: documentId, now })), unchanged: true };
@@ -1677,9 +1677,9 @@ export default {
     if (posChange) {
       account = accountForCard(doc, accounts);
       if (isSelfCard(session, doc, account)) {
-        throw new StaffError(409, 'self_position', 'Свою должность менять нельзя — вместе с ней сменится ваша роль входа');
+        throw new StaffError(409, 'self_position', 'Vlastní pozici změnit nelze — změnila by se s ní i vaše přihlašovací role');
       }
-      if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Учётка владельца из карточки не меняется');
+      if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Účet majitele se z karty nemění');
     }
     // Перестаёт / начинает работать как мастер (должность или флаг alsoMaster, s249)
     const wasMaster = worksAsMaster(doc);
@@ -1690,7 +1690,7 @@ export default {
         throw new StaffError(
           409,
           'future_bookings',
-          `У мастера ${rows.length} будущих броней — сначала перенесите их на других мастеров`,
+          `Master má ${rows.length} budoucích rezervací — nejdřív je přesuňte k jiným masterům`,
           { bookings: rows }
         );
       }
@@ -1737,7 +1737,7 @@ export default {
   _contractOf(doc: any, contractId: unknown) {
     const cid = Number(contractId);
     const found = Number.isSafeInteger(cid) && cid > 0 ? (doc.contracts || []).find((c) => Number(c.id) === cid) : null;
-    if (!found) throw new StaffError(404, 'contract_not_found', 'Договор не найден');
+    if (!found) throw new StaffError(404, 'contract_not_found', 'Smlouva nenalezena');
     return found;
   },
 
@@ -1750,7 +1750,7 @@ export default {
     const today = this._today(now);
     const { doc } = await this._card(session, id, { contracts: true });
     assertBase(body?.base, doc);
-    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Сотрудник завершил работу — новый договор не заводится');
+    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Zaměstnanec ukončil práci — nová smlouva se nezakládá');
     const { base, ...data } = body || {};
     const { contract, warnings } = normalizeContract(data, { others: doc.contracts || [], today });
     await this._writeContracts(doc, [...contractsOf(doc.contracts), contract]);
@@ -1789,7 +1789,7 @@ export default {
     assertBase(body?.base, doc);
     const cur = pickContract(this._contractOf(doc, contractId));
     if (cur.from && cur.from <= today) {
-      throw new StaffError(409, 'contract_started', 'Начавшийся договор не удаляется — закройте его датой');
+      throw new StaffError(409, 'contract_started', 'Smlouva, která už začala, se nemaže — ukončete ji datem');
     }
     await this._writeContracts(doc, contractsOf(doc.contracts).filter((c) => c.id !== cur.id));
     this._log('staff_contract', session, doc.documentId, logSummary('contract_delete', doc.name, [contractLabel(cur)]));
@@ -1803,17 +1803,17 @@ export default {
    * отметка не спорит с правкой секций, а ответ — карточка с новым updatedAt.
    */
   async setOnboarding({ session, id, itemId, body, now = new Date() }: { session: any; id: unknown; itemId: unknown; body: any; now?: Date }) {
-    if (typeof body?.done !== 'boolean') throw new StaffError(400, 'bad_field', 'done — да или нет');
+    if (typeof body?.done !== 'boolean') throw new StaffError(400, 'bad_field', 'done — ano nebo ne');
     const { doc } = await this._card(session, id);
-    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Сотрудник завершил работу — чек-лист не ведётся');
+    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Zaměstnanec ukončil práci — checklist se nevede');
     const iid = String(itemId ?? '');
     const items = DOC_ID.test(iid) ? await strapi.documents(CHECKLIST_UID).findMany({ filters: { documentId: { $eq: iid } }, fields: ['title', 'active'], limit: 1 }) : [];
     const item = items[0];
-    if (!item) throw new StaffError(404, 'item_not_found', 'Пункт не найден');
+    if (!item) throw new StaffError(404, 'item_not_found', 'Položka nenalezena');
     const marks = { ...onboardingOf(doc.onboarding) };
     const was = hasOwn(marks, iid);
     // выключенный пункт можно только снять (отметить заново — нет: он ушёл из чек-листа)
-    if (body.done && item.active === false && !was) throw new StaffError(409, 'item_inactive', 'Пункт выключен');
+    if (body.done && item.active === false && !was) throw new StaffError(409, 'item_inactive', 'Položka je vypnutá');
     if (body.done === was) return { ...(await this.card({ session, id: doc.documentId, now })), unchanged: true };
     if (body.done) marks[iid] = { at: now.toISOString(), by: session?.username || '' };
     else delete marks[iid];
@@ -1830,7 +1830,7 @@ export default {
   async createChecklistItem({ body }: { session: any; body: any }) {
     const data = normalizeChecklistItem(body, { create: true });
     const rows = await this._checklistItems();
-    if (rows.some((r) => lower(r.title) === lower(data.title))) throw new StaffError(409, 'item_exists', 'Такой пункт уже есть');
+    if (rows.some((r) => lower(r.title) === lower(data.title))) throw new StaffError(409, 'item_exists', 'Taková položka už existuje');
     const order = Math.max(0, ...rows.map((r) => Number(r.order) || 0)) + 10;
     await strapi.documents(CHECKLIST_UID).create({ data: { ...data, order, active: true } });
     return this.checklistItems();
@@ -1840,10 +1840,10 @@ export default {
     const iid = String(itemId ?? '');
     const rows = await this._checklistItems();
     const item = DOC_ID.test(iid) ? rows.find((r) => r.documentId === iid) : null;
-    if (!item) throw new StaffError(404, 'item_not_found', 'Пункт не найден');
+    if (!item) throw new StaffError(404, 'item_not_found', 'Položka nenalezena');
     const data = normalizeChecklistItem(body);
     if (data.title && rows.some((r) => r.documentId !== iid && lower(r.title) === lower(data.title))) {
-      throw new StaffError(409, 'item_exists', 'Такой пункт уже есть');
+      throw new StaffError(409, 'item_exists', 'Taková položka už existuje');
     }
     await strapi.documents(CHECKLIST_UID).update({ documentId: iid, data });
     return this.checklistItems();
@@ -1858,14 +1858,14 @@ export default {
    * скачивание — только руководству (решение s222). Без заметок, журнала и учётки.
    */
   async myCard({ session, now = new Date() }: { session: any; now?: Date }) {
-    if (!session || session.role === 'owner') throw new StaffError(404, 'no_card', 'Карточки сотрудника у этой учётки нет');
+    if (!session || session.role === 'owner') throw new StaffError(404, 'no_card', 'Tento účet nemá kartu zaměstnance');
     const today = this._today(now);
     const doc = await findSessionPersonal(strapi, session, {
       status: 'draft',
       fields: ['name', 'position', 'alsoMaster', 'tier', 'hiredAt', 'ratePercent', 'isActive'],
       populate: { photo: { fields: ['url', 'formats'] }, rates: true, contracts: true, oficial: true },
     });
-    if (!doc) throw new StaffError(404, 'no_card', 'Карточка сотрудника не найдена — скажите руководству');
+    if (!doc) throw new StaffError(404, 'no_card', 'Karta zaměstnance nenalezena — řekněte to vedení');
     const docs = await strapi.documents(DOC_UID).findMany({
       filters: { personal: { documentId: { $eq: doc.documentId } } },
       fields: ['kind', 'title', 'validUntil'],
@@ -1908,7 +1908,7 @@ export default {
   /** Закрытый каталог сканов (вне репозитория и public/). Без env — загрузка выключена. */
   async _storageDir() {
     const dir = await privateDir(process.env.STAFF_FILES_DIR, 'staff');
-    if (!dir) throw new StaffError(503, 'storage_not_configured', 'Хранилище документов на сервере не настроено');
+    if (!dir) throw new StaffError(503, 'storage_not_configured', 'Úložiště dokumentů na serveru není nastaveno');
     return dir;
   },
 
@@ -1920,19 +1920,19 @@ export default {
    */
   async uploadFile({ session, id, body, files, now = new Date() }: { session: any; id: unknown; body: any; files: any; now?: Date }) {
     const target = String(body?.target ?? '');
-    if (target !== 'photo' && target !== 'document') throw new StaffError(400, 'bad_target', 'Загрузка — фото или документ');
+    if (target !== 'photo' && target !== 'document') throw new StaffError(400, 'bad_target', 'Nahrání — foto nebo dokument');
     const file = files?.files;
-    if (!file || Array.isArray(file) || !file.filepath) throw new StaffError(400, 'file_required', 'Выберите один файл');
+    if (!file || Array.isArray(file) || !file.filepath) throw new StaffError(400, 'file_required', 'Vyberte jeden soubor');
     const size = Number(file.size) || 0;
-    if (size <= 0) throw new StaffError(400, 'file_empty', 'Файл пустой');
-    if (size > MAX_FILE_BYTES) throw new StaffError(413, 'file_too_big', 'Файл больше 10 МБ');
+    if (size <= 0) throw new StaffError(400, 'file_empty', 'Soubor je prázdný');
+    if (size > MAX_FILE_BYTES) throw new StaffError(413, 'file_too_big', 'Soubor je větší než 10 MB');
     const { doc } = await this._card(session, id);
     const type = detectFile(await readHead(file.filepath));
-    if (!type) throw new StaffError(400, 'bad_file_type', 'Поддерживаются JPG, PNG, WEBP и PDF');
+    if (!type) throw new StaffError(400, 'bad_file_type', 'Podporované formáty: JPG, PNG, WEBP a PDF');
     const documentId = doc.documentId;
 
     if (target === 'photo') {
-      if (!type.image) throw new StaffError(400, 'photo_not_image', 'Фото — JPG, PNG или WEBP');
+      if (!type.image) throw new StaffError(400, 'photo_not_image', 'Foto — JPG, PNG nebo WEBP');
       file.mimetype = type.mime;
       file.originalFilename = `${cleanText(doc.name) || 'foto'}.${type.ext}`;
       const [uploaded] = await strapi
@@ -1969,22 +1969,22 @@ export default {
   async _docOf(session: any, id: unknown, fileId: unknown) {
     const { doc } = await this._card(session, id);
     const fid = String(fileId ?? '');
-    if (!DOC_ID.test(fid)) throw new StaffError(404, 'file_not_found', 'Документ не найден');
+    if (!DOC_ID.test(fid)) throw new StaffError(404, 'file_not_found', 'Dokument nenalezen');
     const rows = await strapi.documents(DOC_UID).findMany({
       filters: { documentId: { $eq: fid }, personal: { documentId: { $eq: doc.documentId } } },
       fields: [...DOC_FIELDS, 'storedName'],
       limit: 1,
     });
-    if (!rows[0]) throw new StaffError(404, 'file_not_found', 'Документ не найден');
+    if (!rows[0]) throw new StaffError(404, 'file_not_found', 'Dokument nenalezen');
     return { doc, file: rows[0] };
   },
 
   /** Выдача документа потоком (контроллер ставит заголовки). */
   async download({ session, id, fileId }: { session: any; id: unknown; fileId: unknown }) {
     const { file } = await this._docOf(session, id, fileId);
-    if (!STORED_NAME.test(String(file.storedName ?? ''))) throw new StaffError(404, 'file_not_found', 'Документ не найден');
+    if (!STORED_NAME.test(String(file.storedName ?? ''))) throw new StaffError(404, 'file_not_found', 'Dokument nenalezen');
     const opened = await openPrivateFile(await this._storageDir(), file.storedName);
-    if (!opened) throw new StaffError(404, 'file_missing', 'Файл документа на сервере не найден');
+    if (!opened) throw new StaffError(404, 'file_missing', 'Soubor dokumentu na serveru nenalezen');
     return {
       stream: opened.stream,
       size: opened.size,
@@ -2049,15 +2049,15 @@ export default {
   async _ownNote(session: any, id: unknown, noteId: unknown) {
     const { doc } = await this._card(session, id);
     const nid = String(noteId ?? '');
-    if (!DOC_ID.test(nid)) throw new StaffError(404, 'note_not_found', 'Заметка не найдена');
+    if (!DOC_ID.test(nid)) throw new StaffError(404, 'note_not_found', 'Poznámka nenalezena');
     const rows = await strapi.documents(NOTE_UID).findMany({
       filters: { documentId: { $eq: nid }, personal: { documentId: { $eq: doc.documentId } } },
       fields: ['text', 'authorName', 'authorAccountId'],
       limit: 1,
     });
     const note = rows[0];
-    if (!note) throw new StaffError(404, 'note_not_found', 'Заметка не найдена');
-    if (!noteView(note, session).canEdit) throw new StaffError(403, 'note_not_yours', 'Менять заметку может только её автор или владелец');
+    if (!note) throw new StaffError(404, 'note_not_found', 'Poznámka nenalezena');
+    if (!noteView(note, session).canEdit) throw new StaffError(403, 'note_not_yours', 'Poznámku může měnit jen její autor nebo majitel');
     return { doc, note };
   },
 
@@ -2144,24 +2144,24 @@ export default {
   async account({ session, id, body, now = new Date() }: { session: any; id: unknown; body: any; now?: Date }) {
     const action = String(body?.action ?? '');
     if (!['create', 'disable', 'enable', 'reset_password'].includes(action)) {
-      throw new StaffError(400, 'bad_action', 'Неизвестное действие с учёткой');
+      throw new StaffError(400, 'bad_action', 'Neznámá akce s účtem');
     }
     const { doc, accounts } = await this._card(session, id);
     const documentId = doc.documentId;
     const account = accountForCard(doc, accounts);
-    if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Учётка владельца из карточки не меняется');
+    if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Účet majitele se z karty nemění');
     const self = isSelfCard(session, doc, account);
     let password = null;
     let unchanged = false;
 
     if (action === 'create') {
-      if (account) throw new StaffError(409, 'account_exists', 'У сотрудника уже есть учётка');
-      if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Сотрудник завершил работу — учётка не нужна');
+      if (account) throw new StaffError(409, 'account_exists', 'Zaměstnanec už má účet');
+      if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Zaměstnanec ukončil práci — účet není potřeba');
       const role = ROLE_BY_POSITION[doc.position];
-      if (!role) throw new StaffError(409, 'bad_position', 'У карточки не указана должность');
+      if (!role) throw new StaffError(409, 'bad_position', 'V kartě není uvedena pozice');
       // логин занят учёткой, связанной с другой карточкой (s229) — иначе уникальность упала бы 500
       if (accounts.some((a) => lower(a.username) === lower(doc.name))) {
-        throw new StaffError(409, 'name_taken', 'Такой логин уже занят другой учёткой');
+        throw new StaffError(409, 'name_taken', 'Toto přihlašovací jméno už používá jiný účet');
       }
       // логин = имя карточки; учётки с этим логином нет — assertNameFree при создании и
       // переименовании карточки (без учёта регистра); связь — на эту карточку
@@ -2169,23 +2169,23 @@ export default {
       password = created.password;
       this._log('staff_account', session, documentId, logSummary('account_create', doc.name, [`role: ${role}`]));
     } else {
-      if (!account) throw new StaffError(404, 'account_not_found', 'У сотрудника нет учётки');
+      if (!account) throw new StaffError(404, 'account_not_found', 'Zaměstnanec nemá účet');
       if (action === 'disable') {
-        if (self) throw new StaffError(409, 'self_account', 'Свою учётку отключить нельзя');
+        if (self) throw new StaffError(409, 'self_account', 'Vlastní účet vypnout nelze');
         if (account.isActive !== true) unchanged = true;
         else {
           await this._updateAccount(account.id, { isActive: false });
           this._log('staff_account', session, documentId, logSummary('account_disable', doc.name));
         }
       } else if (action === 'enable') {
-        if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Сотрудник завершил работу — вход не включается');
+        if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Zaměstnanec ukončil práci — přihlášení nelze zapnout');
         if (account.isActive === true) unchanged = true;
         else {
           await this._updateAccount(account.id, { isActive: true });
           this._log('staff_account', session, documentId, logSummary('account_enable', doc.name));
         }
       } else {
-        if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Сотрудник завершил работу — пароль не нужен');
+        if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Zaměstnanec ukončil práci — heslo není potřeba');
         password = genPassword();
         await this._updateAccount(account.id, { password: await bcrypt.hash(password, 10) });
         this._log('staff_account', session, documentId, logSummary('account_password', doc.name));
@@ -2206,14 +2206,14 @@ export default {
     const { doc, accounts } = await this._card(session, id);
     assertBase(body?.base, doc);
     const documentId = doc.documentId;
-    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Ушедшего сотрудника не переименовывают');
+    if (isLeft(doc)) throw new StaffError(409, 'staff_left', 'Bývalý zaměstnanec se nepřejmenovává');
     const name = normalizeName(body?.name);
     if (name === doc.name) return { ...(await this.card({ session, id: documentId, now })), unchanged: true };
     const account = accountForCard(doc, accounts);
     if (isSelfCard(session, doc, account)) {
-      throw new StaffError(409, 'self_rename', 'Себя переименовать нельзя — сменится ваш логин');
+      throw new StaffError(409, 'self_rename', 'Sebe přejmenovat nelze — změnilo by se vaše přihlašovací jméno');
     }
-    if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Учётка владельца из карточки не меняется');
+    if (account?.role === 'owner') throw new StaffError(409, 'owner_account', 'Účet majitele se z karty nemění');
     assertNameFree(name, await this._allCards(), accounts, { exceptDocId: documentId, exceptAccountId: account?.id ?? null });
 
     await this._write(documentId, { name });
@@ -2290,16 +2290,16 @@ export default {
     const documentId = doc.documentId;
     const account = accountForCard(doc, accounts);
     const early = this._leaveBlockers(doc, account, session, []);
-    if (early.includes('staff_left')) throw new StaffError(409, 'staff_left', 'Сотрудник уже завершил работу');
-    if (early.includes('self_leave')) throw new StaffError(409, 'self_leave', 'Себе завершить работу нельзя');
-    if (early.includes('owner_account')) throw new StaffError(409, 'owner_account', 'Учётка владельца из карточки не меняется');
+    if (early.includes('staff_left')) throw new StaffError(409, 'staff_left', 'Zaměstnanec už ukončil práci');
+    if (early.includes('self_leave')) throw new StaffError(409, 'self_leave', 'Sám sobě ukončit práci nelze');
+    if (early.includes('owner_account')) throw new StaffError(409, 'owner_account', 'Účet majitele se z karty nemění');
     const leftAt = normalizeLeftAt(body?.leftAt, ymdOf(doc.hiredAt), today);
     const bookings = await this._futureBookings(doc, now);
     if (bookings.length) {
       throw new StaffError(
         409,
         'future_bookings',
-        `У сотрудника ${bookings.length} будущих броней — сначала перенесите их на других мастеров`,
+        `Zaměstnanec má ${bookings.length} budoucích rezervací — nejdřív je přesuňte k jiným masterům`,
         { bookings }
       );
     }
@@ -2334,13 +2334,13 @@ export default {
     const { doc } = await this._card(session, id, { oficial: true });
     assertBase(body?.base, doc);
     const documentId = doc.documentId;
-    if (!isLeft(doc)) throw new StaffError(409, 'staff_not_left', 'Стирание — только у ушедших сотрудников');
+    if (!isLeft(doc)) throw new StaffError(409, 'staff_not_left', 'Výmaz — jen u bývalých zaměstnanců');
     const leftAt = ymdOf(doc.leftAt);
-    if (!leftAt) throw new StaffError(409, 'left_at_missing', 'Не указана дата ухода — заполните её в карточке');
+    if (!leftAt) throw new StaffError(409, 'left_at_missing', 'Není uvedeno datum odchodu — doplňte ho v kartě');
     const due = eraseDueDate(leftAt);
-    if (!due || due > today) throw new StaffError(409, 'erase_too_early', `Стереть можно с ${fmtDay(due || leftAt)} — через 3 года после ухода`);
+    if (!due || due > today) throw new StaffError(409, 'erase_too_early', `Vymazat lze od ${fmtDay(due || leftAt)} — 3 roky po odchodu`);
     if (lower(body?.confirmName) !== lower(doc.name)) {
-      throw new StaffError(400, 'confirm_mismatch', 'Для подтверждения введите имя сотрудника точно');
+      throw new StaffError(400, 'confirm_mismatch', 'Pro potvrzení zadejte přesné jméno zaměstnance');
     }
 
     const [files, notes] = await Promise.all([

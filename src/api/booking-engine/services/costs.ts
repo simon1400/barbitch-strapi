@@ -128,7 +128,7 @@ export const monthRange = (raw: unknown): { from: string; to: string } => {
   const s = String(raw ?? '').trim();
   const m = /^(\d{4})-(\d{2})$/.exec(s);
   const month = m ? Number(m[2]) : 0;
-  if (!m || month < 1 || month > 12) throw new CostError(400, 'bad_month', 'Месяц в формате ГГГГ-ММ');
+  if (!m || month < 1 || month > 12) throw new CostError(400, 'bad_month', 'Měsíc ve formátu RRRR-MM');
   const last = new Date(Date.UTC(Number(m[1]), month, 0)).getUTCDate();
   return { from: `${s}-01`, to: `${s}-${String(last).padStart(2, '0')}` };
 };
@@ -156,33 +156,33 @@ export const validateCost = (
   { today, categories, requirePayment }: { today: string; categories: readonly string[]; requirePayment: boolean }
 ) => {
   const name = String(v.name ?? '').trim();
-  if (!name) throw new CostError(400, 'name_required', 'Напишите название');
-  if (name.length > MAX_NAME) throw new CostError(400, 'name_too_long', `Название длиннее ${MAX_NAME} символов`);
+  if (!name) throw new CostError(400, 'name_required', 'Napište název');
+  if (name.length > MAX_NAME) throw new CostError(400, 'name_too_long', `Název je delší než ${MAX_NAME} znaků`);
 
   const category = String(v.category ?? '');
-  if (!categories.includes(category)) throw new CostError(400, 'bad_category', 'Выберите категорию');
+  if (!categories.includes(category)) throw new CostError(400, 'bad_category', 'Vyberte kategorii');
 
   const sum = parseKc(v.sum);
   if (!Number.isFinite(sum) || sum <= 0 || !Number.isInteger(sum)) {
-    throw new CostError(400, 'bad_sum', 'Сумма — целое положительное число крон');
+    throw new CostError(400, 'bad_sum', 'Částka — celé kladné číslo v korunách');
   }
-  if (sum > MAX_SUM_KC) throw new CostError(400, 'sum_too_big', `Сумма больше ${MAX_SUM_KC} Kč`);
+  if (sum > MAX_SUM_KC) throw new CostError(400, 'sum_too_big', `Částka je vyšší než ${MAX_SUM_KC} Kč`);
 
   const noDph = parseKc(v.noDph);
   if (!Number.isFinite(noDph) || !Number.isInteger(noDph) || noDph < 0 || noDph > sum) {
-    throw new CostError(400, 'bad_no_dph', 'Сумма без DPH — целые кроны, не больше суммы');
+    throw new CostError(400, 'bad_no_dph', 'Částka bez DPH — celé koruny, ne více než částka');
   }
 
   const rawPayment = String(v.payment ?? '').trim();
-  if (!rawPayment && requirePayment) throw new CostError(400, 'payment_required', 'Выберите способ оплаты');
-  if (rawPayment && !has(PAYMENTS, rawPayment)) throw new CostError(400, 'bad_payment', 'Неизвестный способ оплаты');
+  if (!rawPayment && requirePayment) throw new CostError(400, 'payment_required', 'Vyberte způsob platby');
+  if (rawPayment && !has(PAYMENTS, rawPayment)) throw new CostError(400, 'bad_payment', 'Neznámý způsob platby');
 
   const date = String(v.date ?? '').trim();
-  if (!isValidYmd(date)) throw new CostError(400, 'bad_date', 'Дата в формате ГГГГ-ММ-ДД');
-  if (date > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new CostError(400, 'date_too_far', 'Дата слишком далеко в будущем');
+  if (!isValidYmd(date)) throw new CostError(400, 'bad_date', 'Datum ve formátu RRRR-MM-DD');
+  if (date > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new CostError(400, 'date_too_far', 'Datum je příliš daleko v budoucnosti');
 
   const comment = String(v.comment ?? '').trim();
-  if (comment.length > MAX_TEXT) throw new CostError(400, 'text_too_long', `Комментарий длиннее ${MAX_TEXT} символов`);
+  if (comment.length > MAX_TEXT) throw new CostError(400, 'text_too_long', `Komentář je delší než ${MAX_TEXT} znaků`);
 
   return { date, name, category, sum, noDph, payment: rawPayment || null, comment: comment || null };
 };
@@ -223,7 +223,7 @@ export const normalizeCostChanges = (body: any, before: any, today: string, cate
   const after = validateCost(merged, { today, categories, requirePayment });
   const changes = {};
   for (const k of EDITABLE) if ((after[k] ?? null) !== (before?.[k] ?? null)) changes[k] = after[k];
-  if (Object.keys(changes).length === 0) throw new CostError(400, 'no_changes', 'Ничего не изменилось');
+  if (Object.keys(changes).length === 0) throw new CostError(400, 'no_changes', 'Nic se nezměnilo');
   return { changes, after };
 };
 
@@ -420,13 +420,13 @@ export const repeatCandidates = (rows: any[], month: string) => {
 /** Пачка «повтора»: 1…MAX_BATCH записей, каждая — как новая затрата; ошибка — с номером строки. */
 export const normalizeBatch = (body: any, today: string, categories: readonly string[]) => {
   const items = body && typeof body === 'object' ? body.items : null;
-  if (!Array.isArray(items) || items.length === 0) throw new CostError(400, 'batch_empty', 'Выберите хотя бы одну затрату');
-  if (items.length > MAX_BATCH) throw new CostError(400, 'batch_too_big', `За один раз — не больше ${MAX_BATCH} затрат`);
+  if (!Array.isArray(items) || items.length === 0) throw new CostError(400, 'batch_empty', 'Vyberte alespoň jeden náklad');
+  if (items.length > MAX_BATCH) throw new CostError(400, 'batch_too_big', `Najednou nejvýše ${MAX_BATCH} nákladů`);
   return items.map((it, i) => {
     try {
       return normalizeCostInput(it, today, categories);
     } catch (e) {
-      if (e instanceof CostError) throw new CostError(e.status, e.code, `Строка ${i + 1}: ${e.message}`, { index: i });
+      if (e instanceof CostError) throw new CostError(e.status, e.code, `Řádek ${i + 1}: ${e.message}`, { index: i });
       throw e;
     }
   });
@@ -600,8 +600,8 @@ const COST_FIELDS = ['date', 'name', 'category', 'sum', 'noDph', 'comment', 'pay
 
 const isOwner = (session: any) => session?.role === 'owner';
 
-const notFound = () => new CostError(404, 'not_found', 'Затрата не найдена');
-const fileNotFound = () => new CostError(404, 'file_not_found', 'Чек не найден');
+const notFound = () => new CostError(404, 'not_found', 'Náklad nenalezen');
+const fileNotFound = () => new CostError(404, 'file_not_found', 'Účtenka nenalezena');
 
 const FILE_FIELDS = ['costDocId', 'requestDocId', 'fileName', 'mime', 'size', 'uploadedBy', 'createdAt'];
 
@@ -653,7 +653,7 @@ export default {
 
   async _findRequest(rid: unknown) {
     const documentId = String(rid ?? '').trim();
-    const miss = new CostError(404, 'request_not_found', 'Запрос не найден');
+    const miss = new CostError(404, 'request_not_found', 'Žádost nenalezena');
     if (!DOC_ID.test(documentId)) throw miss;
     const r = await strapi.documents(REQUEST_UID).findOne({ documentId });
     if (!r) throw miss;
@@ -674,7 +674,7 @@ export default {
    */
   async _claim(rid: string, data: any, where: any = {}) {
     const res = await strapi.db.query(REQUEST_UID).updateMany({ where: { documentId: rid, status: 'pending', ...where }, data });
-    if (!res || !res.count) throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
+    if (!res || !res.count) throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
   },
 
   /** Правка опубликованной записи: черновик → публикация (как Save + Publish в панели). */
@@ -690,7 +690,7 @@ export default {
     await this._deleteFilesOf(documentId);
     await strapi.db.query(REQUEST_UID).updateMany({
       where: { costDocId: documentId, status: 'pending' },
-      data: { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'затрата удалена' },
+      data: { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'náklad smazán' },
     });
   },
 
@@ -809,7 +809,7 @@ export default {
 
   /** Правка — только владелец; управляющая подаёт запрос. */
   async update({ session, id, body, now = new Date() }: { session: any; id: unknown; body: any; now?: Date }) {
-    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Изменение затраты — через одобрение владельца');
+    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Změna nákladu — jen se schválením majitele');
     const doc = await this._findCost(id);
     const before = snapshotOf(doc);
     const { changes } = normalizeCostChanges(body, before, this._today(now), this.categories());
@@ -825,7 +825,7 @@ export default {
 
   /** Удаление — только владелец; навсегда. */
   async remove({ session, id, now = new Date() }: { session: any; id: unknown; now?: Date }) {
-    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Удаление затраты — через одобрение владельца');
+    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Smazání nákladu — jen se schválením majitele');
     const doc = await this._findCost(id);
     const row = toRow(doc);
     await this._delete(session, doc.documentId, now);
@@ -835,16 +835,16 @@ export default {
 
   /** Запрос управляющей на правку / удаление. */
   async request({ session, id, body, now = new Date() }: { session: any; id: unknown; body: any; now?: Date }) {
-    if (isOwner(session)) throw new CostError(400, 'owner_direct', 'Владелец правит и удаляет затраты сразу');
+    if (isOwner(session)) throw new CostError(400, 'owner_direct', 'Majitel upravuje a maže náklady rovnou');
     const b = body && typeof body === 'object' ? body : {};
     const action = String(b.action ?? '');
     if (action !== 'edit' && action !== 'delete' && action !== 'file_delete') {
-      throw new CostError(400, 'bad_action', 'Неизвестный тип запроса');
+      throw new CostError(400, 'bad_action', 'Neznámý typ žádosti');
     }
     const doc = await this._findCost(id);
     const file = action === 'file_delete' ? await this._findFile(doc.documentId, b.fileId) : null;
     const already = await this._pendingRequests({ costDocId: { $eq: doc.documentId } });
-    if (already.length) throw new CostError(409, 'request_pending', 'По этой затрате уже есть запрос — дождитесь решения');
+    if (already.length) throw new CostError(409, 'request_pending', 'K tomuto nákladu už existuje žádost — počkejte na rozhodnutí');
 
     const before = snapshotOf(doc);
     const changes = action === 'edit' ? normalizeCostChanges(b.changes, before, this._today(now), this.categories()).changes : null;
@@ -875,9 +875,9 @@ export default {
   async cancelRequest({ session, rid, now = new Date() }: { session: any; rid: unknown; now?: Date }) {
     const req = await this._findRequest(rid);
     if (Number(req.requestedById) !== Number(session?.id)) {
-      throw new CostError(403, 'not_your_request', 'Отозвать запрос может только тот, кто его подал');
+      throw new CostError(403, 'not_your_request', 'Stáhnout žádost může jen ten, kdo ji podal');
     }
-    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
+    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
     await this._claim(req.documentId, { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now });
     this._log('cost_cancel', session, req.costDocId, logSummary('Žádost stažena', req.before || {}), {
       žádost: requestWhat(req),
@@ -890,21 +890,21 @@ export default {
    * s252: новая затрата со склада — управляющая (своя ступень) или владелец; `body.changes` — поправки.
    */
   async approve({ session, rid, body, now = new Date() }: { session: any; rid: unknown; body?: any; now?: Date }) {
-    if (!isOwner(session) && session?.role !== 'manager') throw new CostError(403, 'owner_only', 'Одобряет только владелец');
+    if (!isOwner(session) && session?.role !== 'manager') throw new CostError(403, 'owner_only', 'Schvaluje jen majitel');
     const req = await this._findRequest(rid);
     if (req.action === 'create') return this._approveCreate(session, req, body, now);
-    if (!isOwner(session)) throw new CostError(403, 'owner_only', 'Одобряет только владелец');
-    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
+    if (!isOwner(session)) throw new CostError(403, 'owner_only', 'Schvaluje jen majitel');
+    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
 
     const doc = await strapi.documents(COST_UID).findOne({ documentId: req.costDocId, status: 'published', fields: COST_FIELDS });
     if (!doc) {
-      await this._claim(req.documentId, { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'затрата удалена' });
+      await this._claim(req.documentId, { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'náklad smazán' });
       throw notFound();
     }
     const current = snapshotOf(doc);
     if (req.action === 'file_delete') return this._approveFileDelete(session, req, doc, now);
     if (!sameSnapshot(current, req.before)) {
-      throw new CostError(409, 'cost_changed', 'Затрату изменили после запроса — проверьте и решите заново', {
+      throw new CostError(409, 'cost_changed', 'Náklad se po podání žádosti změnil — zkontrolujte ho a rozhodněte znovu', {
         cost: toRow(doc, req),
       });
     }
@@ -944,15 +944,15 @@ export default {
 
   /** Отклонить запрос с причиной. Только владелец; s252: новую затрату со склада — и управляющая на своей ступени. */
   async reject({ session, rid, body, now = new Date() }: { session: any; rid: unknown; body: any; now?: Date }) {
-    if (!isOwner(session) && session?.role !== 'manager') throw new CostError(403, 'owner_only', 'Отклоняет только владелец');
+    if (!isOwner(session) && session?.role !== 'manager') throw new CostError(403, 'owner_only', 'Zamítá jen majitel');
     const note = String(body?.note ?? '').trim();
-    if (note.length > MAX_TEXT) throw new CostError(400, 'text_too_long', `Комментарий длиннее ${MAX_TEXT} символов`);
+    if (note.length > MAX_TEXT) throw new CostError(400, 'text_too_long', `Komentář je delší než ${MAX_TEXT} znaků`);
     const req = await this._findRequest(rid);
     const isCreate = req.action === 'create';
     if (isCreate ? !canDecideCreate(session?.role, req.stage) : !isOwner(session)) {
-      throw new CostError(403, isCreate ? 'request_at_owner' : 'owner_only', isCreate ? 'Запрос уже у владельца' : 'Отклоняет только владелец');
+      throw new CostError(403, isCreate ? 'request_at_owner' : 'owner_only', isCreate ? 'Žádost už je u majitele' : 'Zamítá jen majitel');
     }
-    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
+    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
     await this._claim(
       req.documentId,
       {
@@ -982,8 +982,8 @@ export default {
    * Поправки `body.changes` проверяются как новая затрата целиком.
    */
   async _approveCreate(session: any, req: any, body: any, now: Date) {
-    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
-    if (!canDecideCreate(session?.role, req.stage)) throw new CostError(403, 'request_at_owner', 'Запрос уже у владельца');
+    if (req.status !== 'pending') throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
+    if (!canDecideCreate(session?.role, req.stage)) throw new CostError(403, 'request_at_owner', 'Žádost už je u majitele');
     const patch = body?.changes && typeof body.changes === 'object' && !Array.isArray(body.changes) ? body.changes : {};
     const merged = { ...(req.changes || {}) };
     for (const k of EDITABLE) if (has(patch, k)) merged[k] = patch[k];
@@ -1039,7 +1039,7 @@ export default {
   /** Закрытый каталог чеков. Без env — чеки выключены (503). */
   async _filesDir() {
     const dir = await privateDir(process.env.COST_FILES_DIR, 'costs');
-    if (!dir) throw new CostError(503, 'storage_not_configured', 'Хранилище чеков на сервере не настроено');
+    if (!dir) throw new CostError(503, 'storage_not_configured', 'Úložiště účtenek na serveru není nastaveno');
     return dir;
   },
 
@@ -1142,24 +1142,24 @@ export default {
    */
   async attachFile({ session, costDocId = null, requestDocId = null, files, cost = null }: { session: any; costDocId?: string | null; requestDocId?: string | null; files: any; cost?: any }) {
     const file = files?.files;
-    if (!file || Array.isArray(file) || !file.filepath) throw new CostError(400, 'file_required', 'Выберите один файл');
+    if (!file || Array.isArray(file) || !file.filepath) throw new CostError(400, 'file_required', 'Vyberte jeden soubor');
     const size = Number(file.size) || 0;
-    if (size <= 0) throw new CostError(400, 'file_empty', 'Файл пустой');
-    if (size > MAX_FILE_BYTES) throw new CostError(413, 'file_too_big', 'Файл больше 10 МБ');
+    if (size <= 0) throw new CostError(400, 'file_empty', 'Soubor je prázdný');
+    if (size > MAX_FILE_BYTES) throw new CostError(413, 'file_too_big', 'Soubor je větší než 10 MB');
     let doc = cost;
     let req = null;
     if (costDocId) doc = doc || (await this._findCost(costDocId));
     else {
       req = await this._findRequest(requestDocId);
-      if (req.action !== 'create' || req.status !== 'pending') throw new CostError(409, 'request_closed', 'Запрос уже решён или отозван');
+      if (req.action !== 'create' || req.status !== 'pending') throw new CostError(409, 'request_closed', 'Žádost už je vyřízená nebo stažená');
     }
     const type = detectFile(await readHead(file.filepath));
-    if (!type) throw new CostError(400, 'bad_file_type', 'Поддерживаются JPG, PNG, WEBP и PDF');
+    if (!type) throw new CostError(400, 'bad_file_type', 'Podporované formáty: JPG, PNG, WEBP a PDF');
     const existing = doc
       ? (await this._filesFor([doc.documentId])).get(doc.documentId) || []
       : (await this._requestFilesFor([req.documentId])).get(req.documentId) || [];
     if (existing.length >= MAX_FILES_PER_COST) {
-      throw new CostError(409, 'too_many_files', `К затрате — не больше ${MAX_FILES_PER_COST} чеков`);
+      throw new CostError(409, 'too_many_files', `K nákladu nejvýše ${MAX_FILES_PER_COST} účtenek`);
     }
     const fileName = safeFileName(file.originalFilename, type.ext, 'doklad');
     const dir = await this._filesDir();
@@ -1208,7 +1208,7 @@ export default {
     const file = rows[0];
     if (!file) throw fileNotFound();
     const opened = await openPrivateFile(await this._filesDir(), file.storedName);
-    if (!opened) throw new CostError(404, 'file_missing', 'Файл чека на сервере не найден');
+    if (!opened) throw new CostError(404, 'file_missing', 'Soubor účtenky na serveru nenalezen');
     const name = safeFileName(file.fileName, '', 'doklad');
     return { stream: opened.stream, size: opened.size, mime: file.mime || 'application/octet-stream', disposition: contentDisposition(name) };
   },
@@ -1218,14 +1218,14 @@ export default {
     const doc = await this._findCost(id);
     const file = await this._findFile(doc.documentId, fid);
     const opened = await openPrivateFile(await this._filesDir(), file.storedName);
-    if (!opened) throw new CostError(404, 'file_missing', 'Файл чека на сервере не найден');
+    if (!opened) throw new CostError(404, 'file_missing', 'Soubor účtenky na serveru nenalezen');
     const name = safeFileName(file.fileName, '', 'doklad');
     return { stream: opened.stream, size: opened.size, mime: file.mime || 'application/octet-stream', disposition: contentDisposition(name) };
   },
 
   /** Удалить чек — владелец сразу; управляющая — запросом `file_delete`. */
   async deleteFile({ session, id, fid }: { session: any; id: unknown; fid: unknown }) {
-    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Удаление чека — через одобрение владельца');
+    if (!isOwner(session)) throw new CostError(403, 'approval_required', 'Smazání účtenky — jen se schválením majitele');
     const doc = await this._findCost(id);
     const file = await this._findFile(doc.documentId, fid);
     await this._removeFile(session, doc, file);
@@ -1243,7 +1243,7 @@ export default {
     try {
       file = await this._findFile(doc.documentId, req.fileId);
     } catch (e) {
-      await this._claim(req.documentId, { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'чек уже удалён' });
+      await this._claim(req.documentId, { status: 'cancelled', decidedBy: session?.username || null, decidedAt: now, decisionNote: 'účtenka už je smazaná' });
       throw e;
     }
     await this._claim(req.documentId, { status: 'approved', decidedBy: session?.username || null, decidedAt: now });
@@ -1384,11 +1384,11 @@ export default {
   async skipCash({ session, body }: { session: any; body: any }) {
     const key = String(body?.key ?? '').trim();
     const date = key.slice(0, 10);
-    if (key.length > 200 || !isValidYmd(date)) throw new CostError(400, 'bad_key', 'Неверная строка кассы');
+    if (key.length > 200 || !isValidYmd(date)) throw new CostError(400, 'bad_key', 'Neplatný řádek pokladny');
     const row = cashOutflows(await this._cashDocs({ from: date, to: date })).find((f) => f.key === key);
-    if (!row) throw new CostError(404, 'cash_row_not_found', 'Строка кассы не найдена — возможно, её изменили');
+    if (!row) throw new CostError(404, 'cash_row_not_found', 'Řádek pokladny nenalezen — možná byl změněn');
     const already = await strapi.documents(SKIP_UID).findMany({ filters: { key: { $eq: key } }, limit: 1 });
-    if (already.length) throw new CostError(409, 'already_skipped', 'Эта строка кассы уже помечена');
+    if (already.length) throw new CostError(409, 'already_skipped', 'Tento řádek pokladny už je označen');
     const created = await strapi.documents(SKIP_UID).create({
       data: { key, date: row.date, sum: row.sum, comment: row.comment, markedBy: session?.username || null },
     });
@@ -1404,7 +1404,7 @@ export default {
   /** Снять пометку «не затрата» — строка снова попадает в сверку. Руководство. */
   async unskipCash({ session, sid }: { session: any; sid: unknown }) {
     const documentId = String(sid ?? '').trim();
-    const miss = new CostError(404, 'skip_not_found', 'Пометка не найдена');
+    const miss = new CostError(404, 'skip_not_found', 'Označení nenalezeno');
     if (!DOC_ID.test(documentId)) throw miss;
     const skip = await strapi.documents(SKIP_UID).findOne({ documentId });
     if (!skip) throw miss;
@@ -1441,9 +1441,9 @@ export default {
           limit: ids.length * MAX_FILES_PER_COST + 50,
         })
       : [];
-    if (!fileRows.length) throw new CostError(404, 'no_receipts', 'За этот месяц чеков нет');
+    if (!fileRows.length) throw new CostError(404, 'no_receipts', 'Za tento měsíc nejsou žádné účtenky');
     const total = fileRows.reduce((s, f) => s + (Number(f.size) || 0), 0);
-    if (total > MAX_ZIP_BYTES) throw new CostError(413, 'zip_too_big', 'Чеков за месяц слишком много для одного архива');
+    if (total > MAX_ZIP_BYTES) throw new CostError(413, 'zip_too_big', 'Účtenek za měsíc je na jeden archiv příliš mnoho');
 
     const dir = await this._filesDir();
     const pairs = [];
@@ -1458,10 +1458,10 @@ export default {
         }
       }
     }
-    if (!pairs.length) throw new CostError(404, 'no_receipts', 'Файлов чеков за этот месяц на сервере нет');
+    if (!pairs.length) throw new CostError(404, 'no_receipts', 'Soubory účtenek za tento měsíc na serveru nejsou');
     const names = receiptZipNames(pairs);
     const plan = await planZip(pairs.map((p, i) => ({ name: names[i], full: p.full, date: p.cost.date })));
-    if (plan.length > MAX_ZIP_BYTES) throw new CostError(413, 'zip_too_big', 'Чеков за месяц слишком много для одного архива');
+    if (plan.length > MAX_ZIP_BYTES) throw new CostError(413, 'zip_too_big', 'Účtenek za měsíc je na jeden archiv příliš mnoho');
     return {
       stream: zipStream(plan),
       size: plan.length,

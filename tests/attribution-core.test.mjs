@@ -83,7 +83,7 @@ test('канал брони: админ и Noona — свои, сайт — firs
 
 test('подпись кампании', () => {
   assert.equal(campaignOf({ utm_campaign: 'remarketing', gad_campaignid: '1' }), 'remarketing');
-  assert.equal(campaignOf({ gclid: 'g', gad_campaignid: '2233' }), 'Google кампания #2233');
+  assert.equal(campaignOf({ gclid: 'g', gad_campaignid: '2233' }), 'Google kampaň #2233');
   assert.equal(campaignOf({ utm_source: 'gbp', utm_medium: 'organic' }), 'gbp / organic');
   assert.equal(campaignOf({ referrer: 'https://www.firmy.cz/x' }), 'firmy.cz');
   assert.equal(campaignOf(null), '');

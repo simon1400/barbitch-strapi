@@ -126,28 +126,28 @@ export const normalizeSettings = (raw: any): Settings => {
   const num = (k: keyof Settings, min: number, max: number) => {
     const v = Number(raw?.[k]);
     if (raw?.[k] === '' || raw?.[k] == null || !Number.isFinite(v) || v < min || v > max) {
-      throw bad(`Поле ${k}: число от ${min} до ${max}`);
+      throw bad(`Pole ${k}: číslo od ${min} do ${max}`);
     }
     return v;
   };
   const growPno = num('growPno', 1, 1000);
   const holdPno = num('holdPno', 1, 1000);
   const cutPno = num('cutPno', 1, 1000);
-  if (!(growPno <= holdPno && holdPno <= cutPno)) throw bad('Пороги светофора должны идти по возрастанию');
+  if (!(growPno <= holdPno && holdPno <= cutPno)) throw bad('Prahy semaforu musí jít vzestupně');
   const targetFrom = num('targetFrom', 1, 1000);
   const targetTo = num('targetTo', 1, 1000);
-  if (targetFrom > targetTo) throw bad('Целевой коридор: «от» больше «до»');
+  if (targetFrom > targetTo) throw bad('Cílové pásmo: „od“ je větší než „do“');
   const minSpend = num('minSpend', 0, 1000000);
-  if (!Array.isArray(raw?.vat) || !raw.vat.length || raw.vat.length > 20) throw bad('Нужна хотя бы одна строка DPH');
+  if (!Array.isArray(raw?.vat) || !raw.vat.length || raw.vat.length > 20) throw bad('Je potřeba alespoň jeden řádek DPH');
   const vat: VatRule[] = raw.vat.map((r: any) => {
     const adCoef = Number(r?.adCoef);
-    if (!isYmd(r?.from)) throw bad('Дата действия DPH — в формате ГГГГ-ММ-ДД');
-    if (!Number.isFinite(adCoef) || adCoef < 1 || adCoef > 2) throw bad('Коэффициент рекламы — от 1 до 2');
-    if (typeof r?.vatPayer !== 'boolean') throw bad('Укажите, платит ли салон DPH');
+    if (!isYmd(r?.from)) throw bad('Datum platnosti DPH — ve formátu RRRR-MM-DD');
+    if (!Number.isFinite(adCoef) || adCoef < 1 || adCoef > 2) throw bad('Koeficient reklamy — od 1 do 2');
+    if (typeof r?.vatPayer !== 'boolean') throw bad('Uveďte, zda je salon plátce DPH');
     return { from: r.from, adCoef, vatPayer: r.vatPayer };
   });
   vat.sort((a, b) => a.from.localeCompare(b.from));
-  if (new Set(vat.map((v) => v.from)).size !== vat.length) throw bad('Две строки DPH с одной датой');
+  if (new Set(vat.map((v) => v.from)).size !== vat.length) throw bad('Dva řádky DPH se stejným datem');
   return { vat, growPno, holdPno, cutPno, targetFrom, targetTo, minSpend };
 };
 
@@ -200,7 +200,7 @@ export const adCampaign = (
   const t = firstTouch(attribution);
   if (channel === 'google_ads') {
     const id = t?.gad_campaignid && cabinetId(t.gad_campaignid);
-    if (id) return { key: `google:${id}`, platform: 'google', name: KNOWN_GOOGLE[id] || `Google кампания #${id}` };
+    if (id) return { key: `google:${id}`, platform: 'google', name: KNOWN_GOOGLE[id] || `Google kampaň #${id}` };
     const utm = t?.utm_campaign;
     if (utm) {
       // метка с номером или с именем кампании — та же строка, что и её расход
@@ -209,12 +209,12 @@ export const adCampaign = (
         ? { key: `google:${known}`, platform: 'google', name: KNOWN_GOOGLE[known] || utm }
         : { key: `google:${normName(utm)}`, platform: 'google', name: utm };
     }
-    return { key: 'google:?', platform: 'google', name: 'Google — кампания не определена' };
+    return { key: 'google:?', platform: 'google', name: 'Google — kampaň není určena' };
   }
   const utm = t?.utm_campaign;
   return utm
     ? { key: `meta:${normName(utm)}`, platform: 'meta', name: utm }
-    : { key: 'meta:?', platform: 'meta', name: 'Meta — объявление не определено' };
+    : { key: 'meta:?', platform: 'meta', name: 'Meta — reklama není určena' };
 };
 
 // ── брони ──
@@ -459,7 +459,7 @@ export const computePeriod = ({ from, to, bookings, spend, vouchers, ctx }: Peri
       a.vouchers += 1;
       a.vouchersSum += v.price;
     }
-    const label = c ? `Реклама: ${rows.get(c.key)!.name}` : CHANNEL_LABEL[bookingChannel('site', v.attribution, 'first')];
+    const label = c ? `Reklama: ${rows.get(c.key)!.name}` : CHANNEL_LABEL[bookingChannel('site', v.attribution, 'first')];
     const x = voucherChannels.get(label) || { label, count: 0, sum: 0 };
     x.count += 1;
     x.sum += v.price;
@@ -611,23 +611,23 @@ export interface ManualInput {
 export const checkManual = (body: any, today: string): ManualInput => {
   const fail = (message: string) => new AdEconomicsError(400, 'bad_manual', message);
   const platform = body?.platform;
-  if (!PLATFORMS.includes(platform)) throw fail('Выберите площадку');
+  if (!PLATFORMS.includes(platform)) throw fail('Vyberte platformu');
   const from = body?.from;
   const to = body?.to || from;
-  if (!isYmd(from) || !isYmd(to) || from > to) throw fail('Проверьте даты');
-  if (from < START) throw fail('Расход нужен с 19.09.2026 — раньше источник броней не записывался');
-  if (to > today) throw fail('Дата в будущем');
-  if (daysBetween(from, to) > MAX_DAYS) throw fail('Слишком длинный период');
+  if (!isYmd(from) || !isYmd(to) || from > to) throw fail('Zkontrolujte data');
+  if (from < START) throw fail('Výdaje lze zadat od 19.09.2026 — dříve se zdroj rezervací nezaznamenával');
+  if (to > today) throw fail('Datum je v budoucnosti');
+  if (daysBetween(from, to) > MAX_DAYS) throw fail('Příliš dlouhé období');
   const sumKc = round2(Number(String(body?.sumKc ?? '').replace(/\s/g, '').replace(',', '.')));
-  if (!(sumKc > 0) || sumKc > 1000000) throw fail('Проверьте сумму');
+  if (!(sumKc > 0) || sumKc > 1000000) throw fail('Zkontrolujte částku');
   const name = text(body?.name);
   if (platform === 'google') {
     const campaignId = text(body?.campaignId, 60);
-    if (!/^\d{6,}$/.test(campaignId)) throw fail('Выберите кампанию Google');
+    if (!/^\d{6,}$/.test(campaignId)) throw fail('Vyberte kampaň Google');
     return { platform, from, to, sumKc, campaignId, campaignName: name || KNOWN_GOOGLE[campaignId] || campaignId, adName: null };
   }
-  if (!name) throw fail('Укажите имя объявления Meta');
-  return { platform, from, to, sumKc, campaignId: 'manual', campaignName: 'Ручной ввод', adName: name };
+  if (!name) throw fail('Uveďte název reklamy Meta');
+  return { platform, from, to, sumKc, campaignId: 'manual', campaignName: 'Ruční zadání', adName: name };
 };
 
 /** Сумма по дням без потери хельеров: остаток — на последний день. */

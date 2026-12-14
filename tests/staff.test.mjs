@@ -1663,7 +1663,7 @@ test('онбординг: отметка кто/когда, снятие, про
   assert.deepEqual([mark.done, mark.doneBy, mark.doneAt], [true, 'Mariia Medvedeva', NOW.toISOString()]);
   assert.ok(c.checklist.percent > p0);
   assert.deepEqual(st.pub(P.veronika).onboarding, st.draft(P.veronika).onboarding, 'опубликовано');
-  assert.match(st.logs.at(-1).summary, /^Nástup: splněno: Veronika · Выданы ключи$/);
+  assert.match(st.logs.at(-1).summary, /^Nástup: splněno: Veronika · Předány klíče$/);
   const list = await svc.list({ session: MANAGER, now: NOW });
   const row = list.rows.find((r) => r.name === 'Veronika');
   assert.deepEqual(row.checklist, { percent: c.checklist.percent, open: c.checklist.open });

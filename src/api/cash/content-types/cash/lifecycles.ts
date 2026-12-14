@@ -63,11 +63,11 @@ async function validateSum(event: any) {
   const calc = Number(lastDoc?.sum ?? 0) + flowMoneySum;
 
   if (calc !== Number(event.params.data.sum)) {
-    issues.push({ path: ['sum'], message: 'Остаток в кассе не сходится с потоком денег.' });
+    issues.push({ path: ['sum'], message: 'Zůstatek v pokladně nesouhlasí s tokem peněz.' });
   }
 
   if (issues.length) {
-    throw new ValidationError('Ошибка заполнения', { errors: issues });
+    throw new ValidationError('Chyba vyplnění', { errors: issues });
   }
 }
 

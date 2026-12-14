@@ -529,7 +529,7 @@ test('касса: «Zapsat rozdíl» — строка от сервера, жу�
   await tick();
   assert.deepEqual(st.pushes.map((p) => p.to).sort(), ['managers', 'owner']);
   assert.ok(st.pushes.every((p) => p.url === '/smena?date=2026-10-15' && p.kind === 'smena_discrepancy'));
-  assert.match(st.pushes.find((p) => p.to === 'owner').title, /Расхождение/);
+  assert.match(st.pushes.find((p) => p.to === 'owner').title, /Rozdíl v pokladně/);
 
   // руками строку-расхождение не завести
   const cur2 = await svc.day({ session: vika, date: '2026-10-15', now: NOW });
@@ -864,13 +864,13 @@ test('s266 чистые: «не заполнено» §5.3, причина ра�
   );
 
   assert.equal(S.missingText({ cash: true, workTime: true }), 'pokladna a hodiny');
-  assert.equal(S.missingText({ cash: false, workTime: true }, 'ru'), 'часы');
+  assert.equal(S.missingText({ cash: false, workTime: true }), 'hodiny');
   const ev = S.reminderPayloads('evening', { date: '2026-10-15', cash: true, workTime: false });
   assert.equal(ev.admin.url, '/smena');
   assert.match(ev.admin.body, /Chybí pokladna/);
   const mo = S.reminderPayloads('morning', { date: '2026-10-14', cash: true, workTime: true });
   assert.equal(mo.admin.url, '/smena?date=2026-10-14');
-  assert.equal(mo.owner.body, 'Нет: касса и часы.');
+  assert.equal(mo.owner.body, 'Chybí: pokladna a hodiny.');
   assert.equal(mo.manager.tag, 'smena-missing-2026-10-14');
 });
 
@@ -1017,7 +1017,7 @@ test('s266 напоминания: только под env; кто записа�
   assert.equal(m.date, '2026-10-14');
   assert.deepEqual(st.pushes.map((p) => p.to), ['admins', 'managers', 'owner']);
   assert.ok(st.pushes.every((p) => p.url === '/smena?date=2026-10-14'));
-  assert.match(st.pushes[2].title, /Смена 14\.10/);
+  assert.match(st.pushes[2].title, /Směna 14\.10/);
 });
 
 test('s266 сводка «Uzavření směny»: у задачи — текст её записей дня и вложения', async () => {

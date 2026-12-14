@@ -68,10 +68,10 @@ const isMondayYmd = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay() ==
 /** Понедельник недели: валидная дата, понедельник, не старше графика, не дальше года. */
 export const parseMonday = (raw: unknown, today: string): string => {
   const s = String(raw ?? '').trim();
-  if (!isValidYmd(s)) throw new ShiftError(400, 'bad_monday', 'Неделя — дата понедельника ГГГГ-ММ-ДД');
-  if (!isMondayYmd(s)) throw new ShiftError(400, 'bad_monday', 'Неделя начинается с понедельника');
-  if (s < MIN_MONDAY) throw new ShiftError(400, 'date_too_old', 'Такой старой недели в графике нет');
-  if (s > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ShiftError(400, 'date_too_far', 'Неделя слишком далеко в будущем');
+  if (!isValidYmd(s)) throw new ShiftError(400, 'bad_monday', 'Týden — datum pondělí RRRR-MM-DD');
+  if (!isMondayYmd(s)) throw new ShiftError(400, 'bad_monday', 'Týden začíná pondělím');
+  if (s < MIN_MONDAY) throw new ShiftError(400, 'date_too_old', 'Tak starý týden v rozpisu není');
+  if (s > addDaysYmd(today, MAX_FUTURE_DAYS)) throw new ShiftError(400, 'date_too_far', 'Týden je příliš daleko v budoucnosti');
   return s;
 };
 
@@ -99,7 +99,7 @@ export const parseWeeks = (raw: unknown): number => {
   if (raw == null || raw === '') return 5;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1 || n > MAX_WEEKS) {
-    throw new ShiftError(400, 'bad_weeks', `Недель в запросе — от 1 до ${MAX_WEEKS}`);
+    throw new ShiftError(400, 'bad_weeks', `Počet týdnů v dotazu — od 1 do ${MAX_WEEKS}`);
   }
   return n;
 };
@@ -116,15 +116,15 @@ export const cleanName = (v: unknown): string => String(v ?? '').replace(/\s+/g,
 /** Все 7 дней обязательны (так требует схема при публикации). */
 export const normalizeDays = (raw: unknown) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new ShiftError(400, 'bad_days', 'Нет дней недели');
+    throw new ShiftError(400, 'bad_days', 'Chybí dny v týdnu');
   }
   const out = {} as Record<(typeof DAY_KEYS)[number], string>;
   for (const key of DAY_KEYS) {
     const v = Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : '';
-    if (v != null && typeof v !== 'string') throw new ShiftError(400, 'bad_days', 'День — строка с именем');
+    if (v != null && typeof v !== 'string') throw new ShiftError(400, 'bad_days', 'Den — text se jménem');
     const name = cleanName(v);
-    if (!name) throw new ShiftError(400, 'day_required', `Заполните день: ${DAY_CS[key]}`);
-    if (name.length > MAX_NAME) throw new ShiftError(400, 'name_too_long', `${DAY_CS[key]}: не длиннее ${MAX_NAME} символов`);
+    if (!name) throw new ShiftError(400, 'day_required', `Vyplňte den: ${DAY_CS[key]}`);
+    if (name.length > MAX_NAME) throw new ShiftError(400, 'name_too_long', `${DAY_CS[key]}: nejvýše ${MAX_NAME} znaků`);
     out[key] = name;
   }
   return out;
@@ -200,7 +200,7 @@ export const assertBase = (base: unknown, current: any) => {
     throw new ShiftError(
       409,
       'shift_changed',
-      'График этой недели только что изменили в другом окне — обновите страницу'
+      'Rozpis tohoto týdne byl právě změněn v jiném okně — obnovte stránku'
     );
   }
 };
@@ -308,7 +308,7 @@ export default {
 
     const existing = await this._draftsOf(m);
     if (existing.length > 1) {
-      throw new ShiftError(409, 'shift_duplicate', 'На эту неделю в базе две записи графика — исправьте в Strapi');
+      throw new ShiftError(409, 'shift_duplicate', 'Na tento týden jsou v databázi dva záznamy rozpisu — opravte ve Strapi');
     }
     const cur = existing[0] || null;
     assertBase(body?.base, cur);
@@ -351,9 +351,9 @@ export default {
   async remove({ session, monday, base, now = new Date() }: { session: any; monday: unknown; base?: unknown; now?: Date }) {
     const m = parseMonday(monday, PRAGUE_DAY.format(now));
     const existing = await this._draftsOf(m);
-    if (!existing.length) throw new ShiftError(404, 'shift_not_found', 'Графика на эту неделю уже нет');
+    if (!existing.length) throw new ShiftError(404, 'shift_not_found', 'Rozpis na tento týden už neexistuje');
     if (existing.length > 1) {
-      throw new ShiftError(409, 'shift_duplicate', 'На эту неделю в базе две записи графика — исправьте в Strapi');
+      throw new ShiftError(409, 'shift_duplicate', 'Na tento týden jsou v databázi dva záznamy rozpisu — opravte ve Strapi');
     }
     const cur = existing[0];
     assertBase(base, cur);

@@ -64,7 +64,7 @@ test('затраты (s237): только число запросов — без
   const alone = A.buildAttention({ today: TODAY, costRequests: 2 }).sections;
   assert.equal(alone.length, 1);
   assert.match(alone[0][0], /Ke schválení/);
-  assert.equal(alone[0][1], '• Витрати — запитів на зміну чи видалення: <b>2</b> (адмінка → Затраты)');
+  assert.equal(alone[0][1], '• Витрати — запитів на зміну чи видалення: <b>2</b> (адмінка → Náklady)');
   const withBlocks = A.buildAttention({
     today: TODAY,
     costRequests: 1,
