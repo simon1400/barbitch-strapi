@@ -21,7 +21,7 @@
 // сейчас согласие отметили 3 клиента из 1908, так что строгий режим означал бы
 // фактическую остановку рассылок; выбор осознанно оставлен владельцу.
 
-import { unsubscribeLinks } from '../../../utils/unsubscribe-token';
+import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-token';
 
 const CLIENT_UID = 'api::client.client';
 
@@ -63,7 +63,7 @@ export const loadClientFlags = async () => {
   const PAGE = 500;
   for (let start = 0; ; start += PAGE) {
     const rows = await strapi.documents(CLIENT_UID).findMany({
-      fields: ['name', 'email', 'blacklisted', 'reminderOptOut', 'marketingConsent'],
+      fields: ['name', 'email', 'blacklisted', 'reminderOptOut', 'marketingConsent', 'marketingConsentAt'],
       start,
       limit: PAGE,
     });
@@ -78,7 +78,7 @@ export const loadClientFlags = async () => {
         docId: prev?.docId || c.documentId,
         name: prev?.name || c.name || '',
         blacklisted: Boolean(prev?.blacklisted) || Boolean(c.blacklisted),
-        reminderOptOut: Boolean(prev?.reminderOptOut) || Boolean(c.reminderOptOut),
+        reminderOptOut: Boolean(prev?.reminderOptOut) || Boolean(c.reminderOptOut) || refusedInCabinet(c),
         marketingConsent: Boolean(prev?.marketingConsent) || Boolean(c.marketingConsent),
       });
     }

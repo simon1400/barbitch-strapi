@@ -20,6 +20,7 @@
 // подписанные ссылки отписки, что у ручной рассылки владельца.
 
 import { withoutInternal } from '../../booking-engine/services/booking-kind';
+import { refusedInCabinet } from '../../../utils/unsubscribe-token';
 import { EMAIL_RE, TEMPLATES, loadClientFlags } from './campaign';
 
 const UID = 'api::scheduled-campaign.scheduled-campaign';
@@ -35,6 +36,7 @@ const GIVE_UP_MS = 36 * HOUR; // sending, но так и не дошли до к
 const LOCK_MS = 5 * 60000;
 const MAX_PACK_ERRORS = 3;
 const SEGMENT_MIN_DAYS = 21;
+const SEGMENT_MAX_DAYS = 365; // s340: rok bez návštěvy a bez rezervace → neposílat (po 8. 12. se z 568 takových neobjednala žádná)
 const STATS_DAYS = 7;
 
 // Три декабрьские записи (решение владельца 06.12). Создаются при старте Strapi,
@@ -68,7 +70,7 @@ const SEED = [
 ];
 
 const SEGMENT_LABEL = {
-  all: 'všechny klientky s e-mailem',
+  all: 'klientky, které u nás byly nebo mají rezervaci',
   no_future_booking_21d: 'poslední návštěva před ≥ 21 dny a bez budoucí rezervace',
 };
 
@@ -101,7 +103,8 @@ const countsText = (c) => {
   if (c.invalid) parts.push(`neplatný e-mail ${c.invalid}`);
   if (c.futureBooking) parts.push(`mají budoucí rezervaci ${c.futureBooking}`);
   if (c.recentVisit) parts.push(`byly u nás < ${SEGMENT_MIN_DAYS} dní ${c.recentVisit}`);
-  if (c.noVisit) parts.push(`bez dokončené návštěvy ${c.noVisit}`);
+  if (c.noVisit) parts.push(`bez návštěvy ${c.noVisit}`);
+  if (c.oldVisit) parts.push(`naposledy před více než rokem ${c.oldVisit}`);
   return parts.join(', ');
 };
 
@@ -148,6 +151,10 @@ export default {
   // Сегмент → [{email}] + почему остальные выпали. Один проход по клиентам и
   // броням; адреса сравниваются в нижнем регистре (в базе «Lenka.S@…» вперемешку,
   // $in по почте регистрозависим — см. loadClientFlags).
+  // s340: `all` — только КЛИЕНТКИ: был завершённый визит или есть будущая бронь.
+  // Исключение «свой клиент без согласия» (§ 7 odst. 3 zák. 480/2004) на тех, кто
+  // только отменял, не пришёл или никогда не записывался, может не действовать.
+  // Оба сегмента: последний визит старше года и нет будущей брони — не пишем.
   async buildSegment(segment, now = new Date()) {
     const byEmail = new Map(); // lc(email) → { email, docIds:Set, optOut, blacklisted }
     const counts = {
@@ -158,13 +165,14 @@ export default {
       blacklisted: 0,
       noVisit: 0,
       recentVisit: 0,
+      oldVisit: 0,
       futureBooking: 0,
       total: 0,
     };
     const PAGE = 500;
     for (let start = 0; ; start += PAGE) {
       const rows = await strapi.documents(CLIENT_UID).findMany({
-        fields: ['email', 'blacklisted', 'reminderOptOut'],
+        fields: ['email', 'blacklisted', 'reminderOptOut', 'marketingConsent', 'marketingConsentAt'],
         start,
         limit: PAGE,
       });
@@ -179,60 +187,62 @@ export default {
         const entry = prev || { email, docIds: new Set(), optOut: false, blacklisted: false };
         entry.docIds.add(c.documentId);
         // любой запрет по любой карточке с этой почтой запрещает (как в loadClientFlags)
-        entry.optOut = entry.optOut || Boolean(c.reminderOptOut);
+        entry.optOut = entry.optOut || Boolean(c.reminderOptOut) || refusedInCabinet(c);
         entry.blacklisted = entry.blacklisted || Boolean(c.blacklisted);
         byEmail.set(key, entry);
       }
       if (rows.length < PAGE) break;
     }
 
-    let visit = null; // docId → { last: 'YYYY-MM-DD', future: bool }
+    const visit = new Map(); // docId → { last: 'YYYY-MM-DD', future: bool }
     const today = pragueToday(now);
-    if (segment === 'no_future_booking_21d') {
-      visit = new Map();
-      for (let start = 0; ; start += 1000) {
-        const rows = await strapi.documents(BOOKING_UID).findMany({
-          filters: withoutInternal({
-            $or: [{ status: 'checkedOut' }, { status: 'active', date: { $gte: today } }],
-          }),
-          fields: ['date', 'status'],
-          populate: { client: { fields: ['documentId'] } },
-          start,
-          limit: 1000,
-        });
-        for (const b of rows) {
-          const id = b.client?.documentId;
-          if (!id || !b.date) continue;
-          const v = visit.get(id) || { last: null, future: false };
-          if (b.status === 'checkedOut') {
-            if (!v.last || String(b.date) > v.last) v.last = String(b.date);
-          } else {
-            // активная бронь с датой ≥ сегодня (застрявшие прошлые active не считаются)
-            v.future = true;
-          }
-          visit.set(id, v);
+    for (let start = 0; ; start += 1000) {
+      const rows = await strapi.documents(BOOKING_UID).findMany({
+        filters: withoutInternal({
+          $or: [{ status: 'checkedOut' }, { status: 'active', date: { $gte: today } }],
+        }),
+        fields: ['date', 'status'],
+        populate: { client: { fields: ['documentId'] } },
+        start,
+        limit: 1000,
+      });
+      for (const b of rows) {
+        const id = b.client?.documentId;
+        if (!id || !b.date) continue;
+        const v = visit.get(id) || { last: null, future: false };
+        if (b.status === 'checkedOut') {
+          if (!v.last || String(b.date) > v.last) v.last = String(b.date);
+        } else {
+          // активная бронь с датой ≥ сегодня (застрявшие прошлые active не считаются)
+          v.future = true;
         }
-        if (rows.length < 1000) break;
+        visit.set(id, v);
       }
+      if (rows.length < 1000) break;
     }
 
     const cutoff = shiftDays(today, -SEGMENT_MIN_DAYS);
+    const oldest = shiftDays(today, -SEGMENT_MAX_DAYS);
     const recipients = [];
     for (const e of byEmail.values()) {
       if (e.blacklisted) { counts.blacklisted += 1; continue; }
       if (e.optOut) { counts.optOut += 1; continue; }
-      if (visit) {
-        let last = null;
-        let future = false;
-        for (const id of e.docIds) {
-          const v = visit.get(id);
-          if (!v) continue;
-          if (v.last && (!last || v.last > last)) last = v.last;
-          future = future || v.future;
-        }
+      let last = null;
+      let future = false;
+      for (const id of e.docIds) {
+        const v = visit.get(id);
+        if (!v) continue;
+        if (v.last && (!last || v.last > last)) last = v.last;
+        future = future || v.future;
+      }
+      if (segment === 'all') {
+        if (!last && !future) { counts.noVisit += 1; continue; }
+        if (!future && last < oldest) { counts.oldVisit += 1; continue; }
+      } else {
         if (future) { counts.futureBooking += 1; continue; }
         if (!last) { counts.noVisit += 1; continue; }
         if (last > cutoff) { counts.recentVisit += 1; continue; }
+        if (last < oldest) { counts.oldVisit += 1; continue; }
       }
       recipients.push({ email: e.email });
     }

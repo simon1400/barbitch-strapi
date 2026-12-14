@@ -117,6 +117,14 @@ export const unsubscribeLinks = (
   }
 }
 
+/**
+ * Zaškrtávátko „Souhlasím se zasíláním novinek“ v kabinetu (do s340): datum je, souhlas není →
+ * klientka ho viděla a nechala / vypnula. Totéž co odhlášení; bez data = nikdy se neptali.
+ */
+export const refusedInCabinet = (
+  c: { marketingConsent?: boolean | null; marketingConsentAt?: unknown } | null | undefined,
+): boolean => Boolean(c?.marketingConsentAt) && !c?.marketingConsent
+
 /** «adela.janeskova@seznam.cz» → «ad•••@seznam.cz» — на странице без полного адреса. */
 export const maskEmail = (email: unknown): string => {
   const s = String(email || '').trim()
