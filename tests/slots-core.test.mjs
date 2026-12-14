@@ -202,3 +202,25 @@ test('selectEmployee: равные score → выбор по rand, края', ()
   assert.equal(core.selectEmployee([], () => 0), null);
   assert.equal(core.selectEmployee([{ id: 'X', load: 99, boost: 0 }], () => 0), 'X');
 });
+
+// ── s341: свой холд не мешает выбрать другое время ──
+
+test('parseSessionKey: только случайный ключ вкладки, иначе null', () => {
+  assert.equal(core.parseSessionKey('3f1c9a54-7f0e-4e0b-9d2a-1b2c3d4e5f60'), '3f1c9a54-7f0e-4e0b-9d2a-1b2c3d4e5f60');
+  for (const bad of [undefined, null, '', 'krátký', 'x'.repeat(65), { $ne: null }, "a' or 1=1 -- aaaaaaaa"]) {
+    assert.equal(core.parseSessionKey(bad), null);
+  }
+});
+
+test('withoutOwnHolds: свой холд освобождает время, чужой и без ключа — занимают', () => {
+  const at = (sessionKey, startMin) => ({ sessionKey, startMin, endMin: startMin + 60 });
+  const holds = [at('moje-karta-prohlizece', 600), at('cizi-karta-prohlizece', 720), at(null, 840)];
+  const day = (key) =>
+    core.dayAvailability({ openMin: 600, closeMin: 900, busy: core.withoutOwnHolds(holds, key), durationMin: 60, stepMin: 60 });
+  // без ключа (старый сайт) — как раньше: всё занято
+  assert.deepEqual(day(null), core.dayAvailability({ openMin: 600, closeMin: 900, busy: holds, durationMin: 60, stepMin: 60 }));
+  assert.ok(!day(null).includes(600));
+  assert.ok(day('moje-karta-prohlizece').includes(600));
+  assert.ok(!day('moje-karta-prohlizece').includes(720));
+  assert.ok(!day('moje-karta-prohlizece').includes(840));
+});

@@ -24,11 +24,13 @@ import {
   computePricing,
   dayAvailability,
   minToHHMM,
+  parseSessionKey,
   pragueDateOf,
   pragueMinOf,
   pragueMinToUtcIso,
   selectEmployee,
   utcToPragueMinClamped,
+  withoutOwnHolds,
 } from './slots-core';
 import { sanitizeAttribution } from './attribution-core';
 import { occupancyFilters } from './booking-kind';
@@ -396,6 +398,7 @@ export default {
   // opts.ignoreBlocks / opts.ignoreHolds — админ-операции (create/patch из календаря):
   // блоки (Nepracovní doba) и site-холды НЕ считаются занятостью, владелец/админ может
   // ставить бронь поверх них. Реальные active-брони остаются занятостью (+ DB EXCLUDE).
+  // opts.ignoreSessionKey — сайт: свой же холд (вернулась «zpět» и выбирает другое время).
   async loadDayContexts(employees, fromDate, toDate, excludeBookingDocId = null, opts = {}) {
     const nowIso = new Date().toISOString();
     const [hours, blocks, bookings, holds] = await Promise.all([
@@ -420,7 +423,7 @@ export default {
       }),
       strapi.documents(SLOT_HOLD_UID).findMany({
         filters: { date: { $gte: fromDate, $lte: toDate }, expiresAt: { $gt: nowIso } },
-        fields: ['date', 'startsAt', 'endsAt', 'employeeDocId'],
+        fields: ['date', 'startsAt', 'endsAt', 'employeeDocId', 'sessionKey'],
         limit: 1000,
       }),
     ]);
@@ -462,7 +465,10 @@ export default {
     // админ-оверрайд: блоки/холды исключаем из занятости (см. коммент к сигнатуре)
     const sources = [bookingsFiltered];
     if (!opts.ignoreBlocks) sources.push(blocks);
-    if (!opts.ignoreHolds) sources.push(holds);
+    if (!opts.ignoreHolds) {
+      // s341: собственный холд посетительницы (та же вкладка) занятостью не считаем
+      sources.push(withoutOwnHolds(holds, opts.ignoreSessionKey));
+    }
     for (const list of sources) {
       for (const item of list) {
         for (const e of employees) {
@@ -475,7 +481,7 @@ export default {
 
   // ── availability ──
 
-  async getAvailability({ serviceDocId, variantLabel, modifierKeys, employee, fromDate, toDate, publicOnly = true, excludeBookingDocId = null }) {
+  async getAvailability({ serviceDocId, variantLabel, modifierKeys, employee, fromDate, toDate, publicOnly = true, excludeBookingDocId = null, ignoreSessionKey = null }) {
     if (!isDateStr(fromDate) || !isDateStr(toDate) || toDate < fromDate) {
       throw new EngineError(400, 'bad_range', 'from/to musí být YYYY-MM-DD, from ≤ to');
     }
@@ -511,7 +517,7 @@ export default {
     if (!employees.length) return { durationMin, days: [] };
 
     const dates = listDates(fromDate, toDate);
-    const { hoursByDate, busy } = await this.loadDayContexts(employees, fromDate, toDate, excludeBookingDocId);
+    const { hoursByDate, busy } = await this.loadDayContexts(employees, fromDate, toDate, excludeBookingDocId, { ignoreSessionKey });
 
     const todayPrague = pragueDateOf(new Date());
     const nowMin = pragueMinOf(new Date());
@@ -576,7 +582,11 @@ export default {
 
   // ── holds ──
 
-  async createHold({ serviceDocId, variantLabel, modifierKeys, employee, date, time, sessionKey }) {
+  // sessionKey — случайный ключ вкладки сайта (s341): новый выбор времени ЗАМЕНЯЕТ прежний холд
+  // этой же вкладки. Раньше клиентка, вернувшаяся «zpět», 5 минут получала «obsazeno» от самой себя
+  // (по журналу nginx 30.11–14.12 — 19 из 20 отказов).
+  async createHold({ serviceDocId, variantLabel, modifierKeys, employee, date, time, sessionKey: rawSessionKey }) {
+    const sessionKey = parseSessionKey(rawSessionKey);
     if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
     if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time musí být HH:MM');
     const startMin = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -588,6 +598,7 @@ export default {
       employee,
       fromDate: date,
       toDate: date,
+      ignoreSessionKey: sessionKey,
     });
     const slot = availability.days[0]?.slots.find((s) => s.startMin === startMin);
     if (!slot) throw new EngineError(409, 'slot_taken', 'Termín je už obsazený nebo nedostupný');
@@ -629,6 +640,8 @@ export default {
       await knex.transaction(async (trx) => {
         // протухшие холды освобождают слоты сразу (EXCLUDE на slot_holds без WHERE)
         await trx('slot_holds').where('expires_at', '<', now).del();
+        // прежний холд этой же вкладки (если вставка упадёт — откатится и он останется)
+        if (sessionKey) await trx('slot_holds').where('session_key', sessionKey).del();
         await trx('slot_holds').insert({
           document_id: documentId,
           employee_doc_id: chosen.documentId,
@@ -640,7 +653,7 @@ export default {
           total_price: pricing.price,
           duration_min: pricing.durationMin,
           expires_at: expiresAt,
-          session_key: sessionKey || null,
+          session_key: sessionKey,
           created_at: now,
           updated_at: now,
           published_at: now,

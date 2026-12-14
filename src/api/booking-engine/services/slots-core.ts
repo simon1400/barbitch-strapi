@@ -240,3 +240,14 @@ export const dayAvailability = (input: DayAvailabilityInput): number[] => {
   const free = subtractIntervals({ startMin: input.openMin, endMin: input.closeMin }, input.busy);
   return slotStarts(free, input.durationMin, input.stepMin ?? STEP_MIN, input.minStartMin ?? 0);
 };
+
+// ── холд «той же вкладки» (s341) ──
+// Сайт шлёт с холдом случайный ключ вкладки (sessionStorage). Холд с тем же ключом — выбор этой же
+// посетительницы: он не занимает время ей самой и заменяется новым. Чужой формат → null (как раньше).
+export const parseSessionKey = (v: unknown): string | null =>
+  typeof v === 'string' && /^[\w-]{16,64}$/.test(v) ? v : null;
+
+export const withoutOwnHolds = <T extends { sessionKey?: string | null }>(
+  holds: T[],
+  ownKey: string | null | undefined
+): T[] => (ownKey ? holds.filter((h) => h.sessionKey !== ownKey) : holds);
