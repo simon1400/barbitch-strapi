@@ -43,7 +43,7 @@ const shiftDays = (dateStr, days) => {
 };
 
 import { withoutInternal } from '../../booking-engine/services/booking-kind';
-import { unsubscribeLinks } from '../../../utils/unsubscribe-token';
+import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-token';
 
 export default {
   // dry=true — собрать кандидатов и ссылки БЕЗ отправки и БЕЗ записи в лог
@@ -57,7 +57,7 @@ export default {
       // интерный визит сотрудника не делает его «клиентом, которого пора вернуть» (s203)
       filters: withoutInternal({ status: 'checkedOut', date: { $gte: windowFrom, $lte: windowTo } }),
       populate: {
-        client: { fields: ['name', 'email', 'reminderOptOut', 'blacklisted'] },
+        client: { fields: ['name', 'email', 'reminderOptOut', 'blacklisted', 'marketingConsent', 'marketingConsentAt'] },
         employee: { fields: ['name'] },
       },
       fields: ['date', 'services', 'employeeNameRaw'],
@@ -107,7 +107,7 @@ export default {
       const c = booking.client;
       const email = String(c.email || '').trim();
       if (!email || !email.includes('@')) { skipped.noEmail += 1; continue; }
-      if (c.reminderOptOut) { skipped.optOut += 1; continue; }
+      if (c.reminderOptOut || refusedInCabinet(c)) { skipped.optOut += 1; continue; }
       if (c.blacklisted) { skipped.blacklisted += 1; continue; }
       if (sentPairs.has(`${clientDocId}|${booking.date}`)) { skipped.dedup += 1; continue; }
       if (recentlySent.has(clientDocId)) { skipped.cooldown += 1; continue; }

@@ -29,7 +29,16 @@ const util = await load(utilSrc);
 const svcSrc = read('../src/api/unsubscribe/services/unsubscribe.ts');
 const IMPORT_RE = /import \{[^}]*\} from '\.\.\/\.\.\/\.\.\/utils\/unsubscribe-token';/;
 assert.ok(IMPORT_RE.test(svcSrc), 'сервис больше не берёт токен из utils/unsubscribe-token');
-const svc = (await load(svcSrc.replace(IMPORT_RE, utilSrc.replace(/^export /gm, '')))).default;
+// s340: verze textů a doklad o možnosti odmítnout (utils/marketing-notice)
+const noticeSrc = read('../src/utils/marketing-notice.ts');
+const notices = await load(noticeSrc);
+const NOTICE_RE = /import \{[^}]*\} from '\.\.\/\.\.\/\.\.\/utils\/marketing-notice';/;
+assert.ok(NOTICE_RE.test(svcSrc), 'služba nebere doklad z utils/marketing-notice');
+const svc = (
+  await load(
+    svcSrc.replace(IMPORT_RE, utilSrc.replace(/^export /gm, '')).replace(NOTICE_RE, noticeSrc.replace(/^export /gm, ''))
+  )
+).default;
 
 const ENV = { CLIENT_JWT_SECRET: 'test-secret', URL: 'https://api.test', PUBLIC_SITE_URL: 'https://site.test' };
 const DOC = 'abcdefghij0123456789klmn';
@@ -265,4 +274,75 @@ test('сервисы писем передают ссылку и заголов�
   assert.ok(notify.includes('optOutLine(rv.unsubscribeUrl'));
   const campaign = read('../src/api/campaign/services/campaign.ts');
   assert.ok(campaign.includes("const { unsubscribeUrl: _fromBrowser, ...vars } = r?.variables || {};"));
+});
+
+// ── s340: odmítnutí při zadání e-mailu ────────────────────────────────────
+
+const FORM = (optOut) => ({ optOut, notice: 'form-2026-12' });
+
+test('parseMarketing: jen známá verze textu a boolean; jinak null (zaškrtávátko se neukázalo)', () => {
+  assert.deepEqual(notices.parseMarketing({ optOut: true, notice: 'form-2026-12', x: 1 }), FORM(true));
+  for (const bad of [null, undefined, 'x', {}, { optOut: 'true', notice: 'form-2026-12' }, { optOut: true, notice: 'nic' }, { optOut: true, notice: 'toString' }]) {
+    assert.equal(notices.parseMarketing(bad), null);
+  }
+});
+
+test('text zaškrtávátka na webu a v potvrzení = text uložený na serveru', () => {
+  const site = read('../../client/src/components/form/EmailOptOut.tsx');
+  const key = site.match(/MARKETING_NOTICE = '([^']+)'/)[1];
+  const text = site.match(/MARKETING_OPT_OUT_TEXT = '([^']+)'/)[1];
+  assert.equal(notices.MARKETING_NOTICES[key], text);
+  const mail = read('../src/api/booking-engine/services/booking-notify.ts').match(/<br><br>(Na tento e-mail[^`]*)`/)[1];
+  assert.equal(mail.replace(/<a [^>]*">|<\/a>/g, ''), notices.MARKETING_NOTICES['mail-2026-12']);
+});
+
+test('applyNotice optOut: odhlásí kartu rezervace i karty se zadaným e-mailem, deník + doklad', async () => {
+  const db = setup([
+    { documentId: A, name: 'A', email: 'stary@x.cz' },
+    { documentId: B, name: 'B', email: 'Novy@x.cz' },
+    { documentId: C, name: 'C', email: 'jina@x.cz' },
+  ]);
+  await svc.applyNotice({ clientDocId: A, email: 'novy@x.cz', source: 'booking', entry: FORM(true) });
+  assert.equal(db.clients.get(A).reminderOptOut, true);
+  assert.equal(db.clients.get(B).reminderOptOut, true);
+  assert.equal(db.clients.get(C).reminderOptOut, undefined);
+  assert.deepEqual(db.logs.map((l) => [l.clientDocId, l.action, l.via, l.origin]), [[A, 'unsubscribe', 'form', 'booking'], [B, 'unsubscribe', 'form', 'booking']]);
+  const n = db.clients.get(A).marketingNotice;
+  assert.equal(n.last.optOut, true);
+  assert.equal(n.last.notice, 'form-2026-12');
+  assert.equal(n.last.source, 'booking');
+  assert.ok(n.last.at);
+  // podruhé bez nového řádku deníku
+  await svc.applyNotice({ clientDocId: A, email: 'novy@x.cz', source: 'booking', entry: FORM(true) });
+  assert.equal(db.logs.length, 2);
+});
+
+test('applyNotice bez zaškrtnutí: jen doklad, dřívější odhlášení zůstává, první záznam se drží', async () => {
+  const db = setup([
+    { documentId: A, email: 'a@x.cz', reminderOptOut: true },
+    { documentId: B, email: 'b@x.cz' },
+  ]);
+  await svc.applyNotice({ clientDocId: A, email: 'a@x.cz', source: 'booking', entry: FORM(false) });
+  assert.equal(db.clients.get(A).reminderOptOut, true);
+  await svc.applyNotice({ clientDocId: B, source: 'booking', entry: FORM(false) });
+  await svc.applyNotice({ clientDocId: B, source: 'confirmation', entry: { optOut: false, notice: 'mail-2026-12' } });
+  const b = db.clients.get(B);
+  assert.ok(!b.reminderOptOut);
+  assert.equal(b.marketingNotice.first.source, 'booking');
+  assert.equal(b.marketingNotice.last.source, 'confirmation');
+  assert.equal(db.logs.length, 0);
+});
+
+test('kabinet: odhlásit / vrátit; odmítnutí ze starého kabinetu se vrácením zruší', async () => {
+  const T = '2026-11-01T00:00:00Z';
+  const db = setup([{ documentId: A, email: 'a@x.cz', marketingConsent: false, marketingConsentAt: T }]);
+  await withEnv(async () => {
+    assert.equal((await svc.info(util.signUnsubscribeToken(A, ENV))).optedOut, true);
+  });
+  await svc.setFromCabinet(A, false);
+  assert.equal(db.clients.get(A).marketingConsentAt, null);
+  assert.equal(db.clients.get(A).reminderOptOut, false);
+  await svc.setFromCabinet(A, true);
+  assert.equal(db.clients.get(A).reminderOptOut, true);
+  assert.deepEqual(db.logs.map((l) => `${l.action}/${l.origin}`), ['resubscribe/cabinet', 'unsubscribe/cabinet']);
 });

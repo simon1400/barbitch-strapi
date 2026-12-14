@@ -19,11 +19,18 @@ import {
   verifyUnsubscribeToken,
   maskEmail,
   reasonOf,
+  refusedInCabinet,
   UNSUBSCRIBE_COMMENT_MAX,
 } from '../../../utils/unsubscribe-token';
 
+import { nextNotice } from '../../../utils/marketing-notice';
+
 const CLIENT_UID = 'api::client.client';
 const LOG_UID = 'api::unsubscribe.unsubscribe-log';
+
+// Odhlášená = příznak, nebo odmítnutí v kabinetu před s340 (viz refusedInCabinet).
+const FLAG_FIELDS = ['name', 'email', 'reminderOptOut', 'marketingConsent', 'marketingConsentAt'];
+const isOptedOut = (c) => Boolean(c?.reminderOptOut) || refusedInCabinet(c);
 
 class UnsubscribeError extends Error {
   constructor(status, code) {
@@ -39,7 +46,7 @@ export default {
     if (!docId) throw new UnsubscribeError(404, 'invalid_token');
     const c = await strapi.documents(CLIENT_UID).findOne({
       documentId: docId,
-      fields: ['name', 'email', 'reminderOptOut'],
+      fields: FLAG_FIELDS,
     });
     if (!c) throw new UnsubscribeError(404, 'invalid_token');
     return c;
@@ -51,7 +58,7 @@ export default {
     if (!email) return [c];
     const rows = await strapi.documents(CLIENT_UID).findMany({
       filters: { email: { $eqi: email } },
-      fields: ['reminderOptOut'],
+      fields: FLAG_FIELDS,
       limit: 50,
     });
     const all = new Map(rows.map((r) => [r.documentId, r]));
@@ -62,10 +69,11 @@ export default {
   async _setFlag(c, value) {
     const cards = await this._sameEmail(c);
     for (const card of cards) {
-      if (Boolean(card.reminderOptOut) === value) continue;
+      const clearRefusal = !value && refusedInCabinet(card);
+      if (Boolean(card.reminderOptOut) === value && !clearRefusal) continue;
       await strapi.documents(CLIENT_UID).update({
         documentId: card.documentId,
-        data: { reminderOptOut: value },
+        data: { reminderOptOut: value, ...(clearRefusal ? { marketingConsentAt: null } : {}) },
       });
     }
   },
@@ -76,7 +84,7 @@ export default {
 
   async info(token) {
     const c = await this._client(token);
-    return this._view(c, Boolean(c.reminderOptOut));
+    return this._view(c, isOptedOut(c));
   },
 
   async unsubscribe(token, { via = 'link', origin = null } = {}) {
@@ -103,11 +111,9 @@ export default {
 
   async resubscribe(token, { origin = null } = {}) {
     const c = await this._client(token);
-    if (!c.reminderOptOut) {
-      await this._setFlag(c, false);
-      return this._view(c, false);
-    }
+    const wasOut = isOptedOut(c);
     await this._setFlag(c, false);
+    if (!wasOut) return this._view(c, false);
     await strapi.documents(LOG_UID).create({
       data: {
         clientDocId: c.documentId,
@@ -120,6 +126,61 @@ export default {
     });
     strapi.log.info(`unsubscribe: ${c.documentId} resubscribed`);
     return this._view(c, false);
+  },
+
+  // ── s340: odmítnutí při zadání e-mailu (bez odkazu z e-mailu) ──
+
+  async _log(c, data) {
+    await strapi.documents(LOG_UID).create({
+      data: { clientDocId: c.documentId, clientName: c.name || '', email: c.email || '', ...data },
+    });
+  },
+
+  // Zaškrtávátko „Nepřeji si dostávat nabídky“ (rezervace, voucher, kalendář) nebo odeslané
+  // potvrzení s odkazem na odhlášení. entry = { optOut, notice } z utils/marketing-notice.
+  // optOut: true → odhlásit kartu i všechny karty se stejným e-mailem (z karty i zadaným).
+  // optOut: false → jen doklad, že mohla odmítnout; dřívější odhlášení zůstává.
+  async applyNotice({ clientDocId = null, email = null, source, entry }) {
+    const cards = new Map();
+    if (clientDocId) {
+      const c = await strapi.documents(CLIENT_UID).findOne({
+        documentId: clientDocId,
+        fields: [...FLAG_FIELDS, 'marketingNotice'],
+      });
+      if (c) cards.set(c.documentId, c);
+    }
+    const typed = String(email || '').trim();
+    if (typed) {
+      const rows = await strapi.documents(CLIENT_UID).findMany({
+        filters: { email: { $eqi: typed } },
+        fields: [...FLAG_FIELDS, 'marketingNotice'],
+        limit: 50,
+      });
+      for (const r of rows) if (!cards.has(r.documentId)) cards.set(r.documentId, r);
+    }
+    const stamp = { ...entry, source, at: new Date().toISOString() };
+    for (const c of cards.values()) {
+      // doklad patří jen kartě, jejíž e-mail v tu chvíli platil (karta rezervace, shodný e-mail)
+      await strapi.documents(CLIENT_UID).update({
+        documentId: c.documentId,
+        data: { marketingNotice: nextNotice(c.marketingNotice, stamp) },
+      });
+      if (!entry.optOut) continue;
+      if (!isOptedOut(c)) await this._log(c, { action: 'unsubscribe', via: 'form', origin: source });
+      await this._setFlag(c, true);
+    }
+    return { cards: cards.size };
+  },
+
+  // Přihlášená klientka v kabinetu: odhlásit / znovu dostávat.
+  async setFromCabinet(clientDocId, optOut) {
+    const c = await strapi.documents(CLIENT_UID).findOne({ documentId: clientDocId, fields: FLAG_FIELDS });
+    if (!c) return;
+    const was = isOptedOut(c);
+    await this._setFlag(c, optOut);
+    if (was !== optOut) {
+      await this._log(c, { action: optOut ? 'unsubscribe' : 'resubscribe', via: 'form', origin: 'cabinet' });
+    }
   },
 
   // Опрос после отписки: причина обязательна, комментарий — нет. Только пока клиент

@@ -54,6 +54,9 @@
     "marketingConsentAt": {
       "type": "datetime"
     },
+    "marketingNotice": {
+      "type": "json"
+    },
     "birthday": {
       "type": "date"
     },

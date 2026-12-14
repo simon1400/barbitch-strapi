@@ -19,6 +19,7 @@ import {
 // модуль на загрузке ничего не делает, кроме чтения env — цикла импорта нет
 import { reviewUrl } from '../../review-request/services/review-request';
 import { withoutInternal } from './booking-kind';
+import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-token';
 
 const BOOKING_UID = 'api::booking.booking';
 
@@ -122,6 +123,8 @@ export interface BookingNotifyView {
   clientPhone: string;
   cancelUrl: string;
   manageUrl: string; // страница «Moje rezervace»: перенос термина + отмена
+  // s340: odkaz na odhlášení nabídek v potvrzení; '' = už odhlášená / bez karty / bez klíče
+  unsubscribeUrl: string;
 }
 
 const viewFromBookingDoc = (booking): BookingNotifyView => {
@@ -191,6 +194,10 @@ const viewFromBookingDoc = (booking): BookingNotifyView => {
     clientPhone: booking.client?.phone || '',
     cancelUrl: booking.cancelToken ? `${SITE_URL}/rezervace/zrusit/${booking.cancelToken}` : '',
     manageUrl: booking.cancelToken ? `${SITE_URL}/rezervace/${booking.cancelToken}` : '',
+    unsubscribeUrl:
+      booking.client?.documentId && !booking.client.reminderOptOut && !refusedInCabinet(booking.client)
+        ? unsubscribeLinks(booking.client.documentId, 'confirmation')?.pageUrl || ''
+        : '',
   };
 };
 
@@ -251,7 +258,18 @@ const optOutLine = (url, lead) =>
     ? `${lead}, <a href="${esc(url)}" style="color:#ffffff;text-decoration:underline;">odhlaste se jedním kliknutím</a>.`
     : `${lead}, odpovězte na tento e-mail slovem <strong style="color:#ffffff;">NEZASÍLAT</strong>.`;
 
-const renderEmail = ({ heading, intro, rows, note, ctaLabel, ctaUrl, secondaryHtml }) => `<!DOCTYPE html>
+// s340: hlavička „Obchodní sdělení“ (§ 7 odst. 4 písm. a) zák. 480/2004) — připomenutí návštěvy
+// a žádost o recenzi; potvrzení, připomínka rezervace a další servisní e-maily ji nemají.
+const commercialLabelHtml = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#bdbdbd;text-align:center;margin:0 0 16px 0;">Obchodní sdělení</div>`;
+
+// s340: potvrzení rezervace — kdo se objednal po telefonu nebo v salonu, zaškrtávátko na webu
+// neviděl. Text = MARKETING_NOTICES['mail-2026-12'] (utils/marketing-notice), hlídá test.
+const marketingLine = (url) =>
+  url
+    ? `<br><br>Na tento e-mail vám můžeme občas poslat nabídku našich služeb. Pokud si to nepřejete, <a href="${esc(url)}" style="color:#ffffff;text-decoration:underline;">odhlaste se jedním kliknutím</a>.`
+    : '';
+
+const renderEmail = ({ heading, intro, rows, note, ctaLabel, ctaUrl, secondaryHtml, commercial = false }) => `<!DOCTYPE html>
 <html lang="cs">
   <head>
     <meta charset="utf-8">
@@ -276,6 +294,7 @@ const renderEmail = ({ heading, intro, rows, note, ctaLabel, ctaUrl, secondaryHt
             </tr>
             <tr>
               <td class="px" style="padding:24px 24px 0 24px;text-align:center;">
+                ${commercial ? commercialLabelHtml : ''}
                 <div style="font-family:Arial,Helvetica,sans-serif;font-size:28px;font-weight:700;line-height:1.3;color:#ffffff;margin:0;">
                   ${heading}
                 </div>
@@ -529,7 +548,7 @@ export default {
       heading: 'Rezervace potvrzena ✨',
       intro: `${esc(v.clientName || 'Dobrý den')}, těšíme se na vás v ${esc(SALON_NAME)}! Detaily vaší návštěvy najdete níže, pozvánku do kalendáře přikládáme.`,
       rows: bookingRows(v),
-      note: cancelNote(v),
+      note: `${cancelNote(v)}${marketingLine(v.unsubscribeUrl)}`,
       secondaryHtml: loyaltyCtaHtml(),
       ...manageCta(v),
     });
@@ -624,6 +643,7 @@ export default {
       detailRow('Adresa', SALON_ADDRESS),
     ].join('');
     const html = renderEmail({
+      commercial: true,
       heading: 'Čas na další návštěvu ✨',
       intro: `${esc(cv.clientName || 'Dobrý den')}, už je to skoro měsíc od vaší poslední návštěvy v ${esc(SALON_NAME)}. Rádi bychom vám připomněli, že možná nastal čas rezervovat si další termín${
         cv.serviceTitle
@@ -657,6 +677,7 @@ export default {
       visitLabel ? detailRow('Návštěva', visitLabel) : '',
     ].join('');
     const html = renderEmail({
+      commercial: true,
       heading: 'Děkujeme za návštěvu 💕',
       intro: `${esc(rv.clientName || 'Dobrý den')}, děkujeme, že se k nám vracíte! Budeme moc rádi, když věnujete minutku a napíšete nám recenzi na Google — pomůže to ostatním holkám vybrat si salon a nám dělá obrovskou radost.`,
       rows,
@@ -787,7 +808,18 @@ export default {
     if (!booking) return;
     const v = viewFromBookingDoc(booking);
     const { subject, html, attachments } = this.buildConfirmation(v);
-    await this.sendEmail({ to: v.clientEmail, subject, html, attachments });
+    const res = await this.sendEmail({ to: v.clientEmail, subject, html, attachments });
+    // s340: doklad — objednaná po telefonu / v salonu dostala možnost odmítnout nabídky v tomto e-mailu
+    if (v.unsubscribeUrl && !res?.skipped && !res?.dry) {
+      await strapi
+        .service('api::unsubscribe.unsubscribe')
+        .applyNotice({
+          clientDocId: booking.client.documentId,
+          source: 'confirmation',
+          entry: { optOut: false, notice: 'mail-2026-12' },
+        })
+        .catch((e) => strapi.log.error(`marketing-notice confirmation(${bookingDocId}): ${e.message}`));
+    }
   },
 
   async notifyBookingCancelledByAdmin(bookingDocId) {
@@ -855,7 +887,7 @@ export default {
         documentId: bookingDocId,
         populate: {
           employee: { fields: ['name', 'tier'] },
-          client: { fields: ['name', 'email', 'phone'] },
+          client: { fields: ['name', 'email', 'phone', 'reminderOptOut', 'marketingConsent', 'marketingConsentAt'] },
         },
       });
       return booking ? (await this.attachRedemptions([booking]))[0] : booking;

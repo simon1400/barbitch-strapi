@@ -77,7 +77,7 @@ export default {
     });
   },
 
-  // PATCH /api/cabinet/me (JWT) {name?, phone?, birthday?, marketingConsent?}
+  // PATCH /api/cabinet/me (JWT) {name?, phone?, birthday?, emailOptOut?, marketingConsent? (starý web)}
   async patchMe(ctx) {
     const session = requireClient(ctx);
     if (!session) return;

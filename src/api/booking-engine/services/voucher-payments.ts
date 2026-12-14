@@ -23,6 +23,7 @@ import crypto from 'crypto';
 
 import { makeIpLimiter } from '../../../utils/ip-limiter';
 import { maskEmail } from '../../../utils/unsubscribe-token';
+import { nextNotice, parseMarketing } from '../../../utils/marketing-notice';
 import { sanitizeAttribution } from './attribution-core';
 import {
   basicAuth,
@@ -348,6 +349,7 @@ export default {
     const { item, forName, email, phone, delivery, surcharge, paperFee, deliveryFee, recipientName, pickupPoint, address } = check.data;
     const amount = item.price + surcharge;
     const paper = isPaperDelivery(delivery);
+    const notice = parseMarketing(body?.marketing);
     const idVoucher = await this._newIdVoucher();
     const token = crypto.randomBytes(24).toString('base64url');
 
@@ -392,8 +394,17 @@ export default {
         test: cfg.test,
         // s338: odkud kupující přišel (stejně jako u rezervací, s200) — „Экономика рекламы“
         attribution: sanitizeAttribution(body?.attribution),
+        // s340: mohla kupující odmítnout nabídky a odmítla je? (kupující v databázi klientek není)
+        marketingNotice: notice ? nextNotice(null, { ...notice, source: 'voucher', at: new Date().toISOString() }) : null,
       },
     });
+    // odmítla a je zároveň klientkou salonu → odhlásit i tam; chyba objednávku neshodí
+    if (notice?.optOut) {
+      await strapi
+        .service('api::unsubscribe.unsubscribe')
+        .applyNotice({ email, source: 'voucher', entry: notice })
+        .catch((e) => strapi.log.error(`marketing-notice voucher ${idVoucher}: ${e.message}`));
+    }
 
     let created = null;
     let failure = '';

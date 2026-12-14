@@ -12,6 +12,7 @@
 import crypto from 'crypto';
 
 import { cabinetEnabled, signClientSession } from '../../../utils/client-jwt';
+import { refusedInCabinet } from '../../../utils/unsubscribe-token';
 import { pragueDateOf, utcToPragueMinClamped, minToHHMM } from '../../booking-engine/services/slots-core';
 
 const CLIENT_UID = 'api::client.client';
@@ -187,7 +188,7 @@ export default {
     this.assertEnabled();
     const client = await strapi.documents(CLIENT_UID).findOne({
       documentId: session.clientDocId,
-      fields: ['name', 'phone', 'email', 'birthday', 'marketingConsent', 'emailVerifiedAt'],
+      fields: ['name', 'phone', 'email', 'birthday', 'marketingConsent', 'marketingConsentAt', 'reminderOptOut', 'emailVerifiedAt'],
     });
     if (!client) throw new CabinetError(404, 'client_not_found', 'Klient nenalezen');
     return {
@@ -197,6 +198,8 @@ export default {
       email: client.email || null,
       birthday: client.birthday || null,
       marketingConsent: Boolean(client.marketingConsent),
+      // s340: skutečný stav — true = nabídky, připomenutí ani žádosti o recenzi nechodí
+      emailOptOut: Boolean(client.reminderOptOut) || refusedInCabinet(client),
       emailVerifiedAt: client.emailVerifiedAt || null,
     };
   },
@@ -234,6 +237,10 @@ export default {
         documentId: session.clientDocId,
         data,
       });
+    }
+    // s340: „Nepřeji si dostávat nabídky“ — stejný příznak a deník jako odhlášení z e-mailu
+    if (typeof patch.emailOptOut === 'boolean') {
+      await strapi.service('api::unsubscribe.unsubscribe').setFromCabinet(session.clientDocId, patch.emailOptOut);
     }
     return this.me(session);
   },

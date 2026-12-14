@@ -36,6 +36,7 @@ import { isFreeKorekceItem, isQualifyingVisit, korekceWindowStart } from './kore
 import { classifyTitle } from './upsell-core';
 import { findSessionPersonal } from '../../../utils/staff-identity';
 import { withBookingClientNote } from '../../../utils/client-note';
+import { parseMarketing } from '../../../utils/marketing-notice';
 import {
   internalPayrollComment,
   internalPayrollSum,
@@ -880,7 +881,17 @@ export default {
 
   // ── бронь с сайта: hold → booking ──
 
-  async createBooking({ holdId, name, phone, email, customerComment, attribution }) {
+  // s340: „Nepřeji si dostávat nabídky“ z formuláře. Čeká se na zápis (potvrzení pak nenabízí
+  // odhlášení odhlášené), ale chyba rezervaci neshodí.
+  async recordMarketing(args) {
+    try {
+      await strapi.service('api::unsubscribe.unsubscribe').applyNotice(args);
+    } catch (e) {
+      strapi.log.error(`marketing-notice ${args.source} (optOut ${args.entry?.optOut}): ${e.message}`);
+    }
+  },
+
+  async createBooking({ holdId, name, phone, email, customerComment, attribution, marketing = null }) {
     const hold = await strapi.documents(SLOT_HOLD_UID).findOne({ documentId: holdId });
     if (!hold) throw new EngineError(404, 'hold_not_found', 'Rezervace nenalezena');
     if (new Date(hold.expiresAt).getTime() < Date.now()) {
@@ -927,6 +938,11 @@ export default {
     } catch (e) {
       if (e?.code === PG_EXCLUSION_VIOLATION) throw new EngineError(409, 'slot_taken', 'Termín právě někdo obsadil');
       throw e;
+    }
+
+    const notice = parseMarketing(marketing);
+    if (notice) {
+      await this.recordMarketing({ clientDocId: client.documentId, email, source: 'booking', entry: notice });
     }
 
     // нотификации fire-and-forget: подтверждение клиенту + Telegram салону;

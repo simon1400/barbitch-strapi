@@ -72,7 +72,7 @@ export const reviewUrl = () => {
 };
 
 import { withoutInternal } from '../../booking-engine/services/booking-kind';
-import { unsubscribeLinks } from '../../../utils/unsubscribe-token';
+import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-token';
 
 export default {
   // dry=true — собрать кандидатов БЕЗ отправки и БЕЗ записи в лог
@@ -92,7 +92,7 @@ export default {
       // интерные визиты сотрудников отзывов не приносят и в счёт визитов не идут (s203)
       filters: withoutInternal({ status: 'checkedOut', date: { $gte: windowFrom, $lte: windowTo } }),
       populate: {
-        client: { fields: ['name', 'email', 'reminderOptOut', 'blacklisted'] },
+        client: { fields: ['name', 'email', 'reminderOptOut', 'blacklisted', 'marketingConsent', 'marketingConsentAt'] },
         employee: { fields: ['name'] },
       },
       fields: ['date', 'services', 'employeeNameRaw'],
@@ -131,7 +131,7 @@ export default {
       const email = String(c.email || '').trim();
       if (!email) { skipped.noEmail += 1; continue; }
       if (!EMAIL_RE.test(email)) { skipped.badEmail += 1; continue; }
-      if (c.reminderOptOut) { skipped.optOut += 1; continue; }
+      if (c.reminderOptOut || refusedInCabinet(c)) { skipped.optOut += 1; continue; }
       if (c.blacklisted) { skipped.blacklisted += 1; continue; }
       if (recentlyAsked.has(clientDocId)) { skipped.cooldown += 1; continue; }
 

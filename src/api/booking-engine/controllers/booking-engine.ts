@@ -302,7 +302,7 @@ export default {
     await handle(ctx, () => svc().getHold(ctx.params.id));
   },
 
-  // POST /api/engine/bookings {holdId, name, phone, email?, customerComment?, attribution?}
+  // POST /api/engine/bookings {holdId, name, phone, email?, customerComment?, attribution?, marketing?: {optOut, notice}}
   // attribution — откуда пришёл клиент (first/last касание), чистится в сервисе (s200)
   async createBooking(ctx) {
     const b = ctx.request.body || {};
@@ -314,6 +314,7 @@ export default {
         email: b.email,
         customerComment: b.customerComment,
         attribution: b.attribution,
+        marketing: b.marketing,
       })
     );
   },

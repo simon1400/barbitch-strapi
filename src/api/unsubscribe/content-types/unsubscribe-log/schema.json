@@ -29,11 +29,11 @@
     },
     "via": {
       "type": "enumeration",
-      "enum": ["link", "one_click"]
+      "enum": ["link", "one_click", "form"]
     },
     "origin": {
       "type": "enumeration",
-      "enum": ["comeback", "review", "campaign"]
+      "enum": ["comeback", "review", "campaign", "confirmation", "booking", "voucher", "cabinet"]
     },
     "reason": {
       "type": "enumeration",

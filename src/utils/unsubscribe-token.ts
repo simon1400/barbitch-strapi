@@ -21,7 +21,16 @@ const SITE_URL = process.env.PUBLIC_SITE_URL || 'https://barbitch.cz'
 const API_URL = process.env.URL || 'https://strapi.barbitch.cz'
 
 /** Откуда пришёл человек: какое письмо. Пишется в журнал, в токен не входит. */
-export const UNSUBSCRIBE_ORIGINS = ['comeback', 'review', 'campaign'] as const
+export const UNSUBSCRIBE_ORIGINS = [
+  'comeback',
+  'review',
+  'campaign',
+  // s340: odkaz v potvrzení rezervace; zaškrtávátka „Nepřeji si…“ (rezervace, voucher, kabinet)
+  'confirmation',
+  'booking',
+  'voucher',
+  'cabinet',
+] as const
 export type UnsubscribeOrigin = (typeof UNSUBSCRIBE_ORIGINS)[number]
 
 /** Причины в опросе после отписки (порядок = порядок на странице). */

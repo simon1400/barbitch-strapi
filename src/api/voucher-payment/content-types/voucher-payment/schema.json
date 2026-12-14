@@ -105,6 +105,9 @@
     "checkedAt": {
       "type": "datetime"
     },
+    "marketingNotice": {
+      "type": "json"
+    },
     "attribution": {
       "type": "json"
     }

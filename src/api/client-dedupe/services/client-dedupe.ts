@@ -372,6 +372,8 @@ export default {
           marketing_consent: primary.marketing_consent || dupRows.some((r) => r.marketing_consent),
           marketing_consent_at: minDate('marketing_consent_at'),
           reminder_opt_out: primary.reminder_opt_out || dupRows.some((r) => r.reminder_opt_out),
+          // s340: doklad o možnosti odmítnout nabídky — nesmí zmizet sloučením
+          marketing_notice: ((n) => (n ? JSON.stringify(n) : null))(firstOf('marketing_notice')),
           email_verified_at: minDate('email_verified_at'),
           cabinet_last_login_at: maxDate('cabinet_last_login_at'),
           notes: [...uniqueNotes, mergeNote].join('\n').slice(0, 5000),
