@@ -5,10 +5,10 @@
 // (клиентский axios будет без интерсептора-разворота, паттерн engine.ts s101).
 
 import {
-  clientTokenFromCtx,
+  clientSessionFromCtx,
+  sessionCookieHeader,
   shouldRenewSession,
   signClientSession,
-  verifyClientSession,
 } from '../../../utils/client-jwt';
 import { CabinetError } from '../services/client-cabinet';
 
@@ -40,13 +40,24 @@ const requireClient = (ctx) => {
     ctx.body = { error: { status: e.status || 503, code: e.code || 'cabinet_disabled', message: e.message } };
     return null;
   }
-  const session = verifyClientSession(clientTokenFromCtx(ctx));
-  if (!session) {
+  // s343: Bearer (localStorage) nebo cookie `bb_cabinet` — viz utils/client-jwt.ts
+  const resolved = clientSessionFromCtx(ctx);
+  if (!resolved) {
     ctx.status = 401;
     ctx.body = { error: { status: 401, code: 'unauthorized', message: 'Vyžadováno přihlášení' } };
     return null;
   }
-  return session;
+  return resolved.session;
+};
+
+// s343: cookie сессии. Через ctx.append, не ctx.cookies.set — Strapi за nginx без `proxy`
+// считает соединение незащищённым, и koa отказался бы ставить Secure-cookie.
+const setSessionCookie = (ctx, jwt) => ctx.append('Set-Cookie', sessionCookieHeader(jwt));
+
+// Вход (ссылка или код): успешный ответ с jwt → та же сессия ещё и в cookie
+const loginResponse = async (ctx, fn) => {
+  await handle(ctx, fn);
+  if (ctx.body?.jwt) setSessionCookie(ctx, ctx.body.jwt);
 };
 
 export default {
@@ -57,21 +68,44 @@ export default {
 
   // GET /api/cabinet/login/verify?token= — погашение токена → {jwt, client}
   async verify(ctx) {
-    await handle(ctx, () => svc().verify(ctx.query.token));
+    await loginResponse(ctx, () => svc().verify(ctx.query.token));
   },
 
-  // GET /api/cabinet/me (JWT). Скользящее продление сессии: токен старше суток →
+  // POST /api/cabinet/login/code {email, code} — код из 6 цифр из того же письма → {jwt, client}
+  async loginCode(ctx) {
+    await loginResponse(ctx, () => svc().verifyCode(ctx.request.body?.email, ctx.request.body?.code));
+  },
+
+  // POST /api/cabinet/logout — стереть cookie сессии (localStorage чистит сайт сам)
+  async logout(ctx) {
+    setSessionCookie(ctx, null);
+    ctx.body = { ok: true };
+  },
+
+  // GET /api/cabinet/me (JWT). Скользящее продление сессии: токен старше 7 дней →
   // в ответ добавляется renewedJwt со свежим exp (клиент кладёт его в localStorage).
+  // s343: `?soft=1` — без входа отвечает 200 {anonymous:true} вместо 401 (форма брони
+  // спрашивает «не вошла ли клиентка» у каждого посетителя; старый сервер ответит 401).
+  // Cookie: продлевается вместе с токеном; сессии, пришедшей только Bearer-ом
+  // (вход до s343), cookie ставится здесь же.
   async me(ctx) {
+    if (ctx.query?.soft && !clientSessionFromCtx(ctx)) {
+      ctx.body = { anonymous: true };
+      return;
+    }
     const session = requireClient(ctx);
     if (!session) return;
+    const { via, hasCookie } = clientSessionFromCtx(ctx);
     await handle(ctx, async () => {
       const me = await svc().me(session);
       if (shouldRenewSession(session)) {
-        return {
-          ...me,
-          renewedJwt: signClientSession({ clientDocId: session.clientDocId, email: session.email }),
-        };
+        const renewedJwt = signClientSession({ clientDocId: session.clientDocId, email: session.email });
+        setSessionCookie(ctx, renewedJwt);
+        // в JS токен отдаём только тому, у кого он там уже есть
+        return via === 'bearer' ? { ...me, renewedJwt } : me;
+      }
+      if (!hasCookie) {
+        setSessionCookie(ctx, signClientSession({ clientDocId: session.clientDocId, email: session.email }));
       }
       return me;
     });

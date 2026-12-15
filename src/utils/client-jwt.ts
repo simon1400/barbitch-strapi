@@ -83,3 +83,90 @@ export const clientTokenFromCtx = (ctx: any): string | null => {
   const m = auth.match(/^Bearer\s+(.+)$/i)
   return m ? m[1].trim() : null
 }
+
+// ── s343: сессия в серверной cookie + код из 6 цифр ──
+//
+// Зачем cookie: сессия жила только в localStorage сайта, а Safari стирает его через
+// 7 дней без захода — клиентка приходит раз в 3–4 недели и каждый раз входила заново.
+// Cookie ставит сервер (HttpOnly, только на strapi.barbitch.cz, Path=/api/cabinet):
+// такие Safari не трогает. Bearer из localStorage остаётся (старые сессии, запасной путь).
+// SameSite=Lax: чужой сайт cookie не пошлёт (CORS у Strapi отвечает любому Origin).
+
+export const SESSION_COOKIE = 'bb_cabinet'
+const COOKIE_PATH = '/api/cabinet'
+
+/** Заголовок Set-Cookie: jwt → поставить на 30 дней, null → стереть. */
+export const sessionCookieHeader = (
+  jwt: string | null,
+  secure: boolean = process.env.NODE_ENV === 'production',
+): string => {
+  const parts = [
+    `${SESSION_COOKIE}=${jwt || ''}`,
+    `Path=${COOKIE_PATH}`,
+    `Max-Age=${jwt ? SESSION_TTL_SECONDS : 0}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ]
+  if (secure) parts.push('Secure')
+  return parts.join('; ')
+}
+
+/** Значение cookie сессии из запроса (null — нет). */
+export const clientCookieFromCtx = (ctx: any): string | null => {
+  const raw: unknown = ctx?.request?.header?.cookie ?? ctx?.request?.headers?.cookie
+  if (!raw || typeof raw !== 'string') return null
+  for (const part of raw.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq < 0) continue
+    if (part.slice(0, eq).trim() === SESSION_COOKIE) return part.slice(eq + 1).trim() || null
+  }
+  return null
+}
+
+export interface ResolvedClientSession {
+  session: VerifiedClientSession
+  via: 'bearer' | 'cookie'
+  /** в запросе уже есть рабочая cookie (ставить заново не нужно) */
+  hasCookie: boolean
+}
+
+/** Сессия клиентки: сначала Bearer (явный), иначе cookie. Битый Bearer cookie не отменяет. */
+export const clientSessionFromCtx = (ctx: any): ResolvedClientSession | null => {
+  const cookieSession = verifyClientSession(clientCookieFromCtx(ctx))
+  const bearerSession = verifyClientSession(clientTokenFromCtx(ctx))
+  if (bearerSession) {
+    return {
+      session: bearerSession,
+      via: 'bearer',
+      hasCookie: Boolean(cookieSession && cookieSession.clientDocId === bearerSession.clientDocId),
+    }
+  }
+  if (cookieSession) return { session: cookieSession, via: 'cookie', hasCookie: true }
+  return null
+}
+
+export const LOGIN_CODE_MAX_ATTEMPTS = 5
+
+/** Код входа: 6 цифр, с ведущими нулями. */
+export const newLoginCode = (): string => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+
+/** Что ввела клиентка → 6 цифр (пробелы и дефисы из письма не мешают) или null. */
+export const normalizeLoginCode = (raw: unknown): string | null => {
+  const digits = String(raw ?? '').replace(/[\s-]/g, '')
+  return /^\d{6}$/.test(digits) ? digits : null
+}
+
+/** Хэш кода для БД: привязан к e-mail и к секрету кабинета (сам код нигде не хранится). */
+export const loginCodeHash = (email: string, code: string): string => {
+  const secret = getSecret()
+  if (!secret) throw new Error('CLIENT_JWT_SECRET is not set')
+  return crypto.createHmac('sha256', secret).update(`login-code:${email}:${code}`).digest('hex')
+}
+
+/** Сравнение хэшей без утечки по времени. */
+export const sameHash = (a: string | null | undefined, b: string | null | undefined): boolean => {
+  if (!a || !b) return false
+  const ab = Buffer.from(a)
+  const bb = Buffer.from(b)
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb)
+}

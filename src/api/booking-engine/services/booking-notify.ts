@@ -693,21 +693,38 @@ export default {
 
   // ── личный кабинет клиента: magic-link вход (К1) ──
 
-  buildCabinetLogin(email, url) {
-    const subject = 'Přihlášení do Bar.Bitch';
+  // s343: код из 6 цифр (вводится на странице входа) + ссылка как второй способ.
+  // Код в теме письма — виден в уведомлении, iPhone предлагает подставить его сам.
+  buildCabinetLogin(email, url, code) {
+    const subject = code ? `${code} je váš kód pro přihlášení do Bar.Bitch` : 'Přihlášení do Bar.Bitch';
+    const codeRows = code
+      ? `
+  <tr>
+    <td style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#bdbdbd;padding:4px 0 0 0;text-align:center;">
+      Váš přihlašovací kód
+    </td>
+  </tr>
+  <tr>
+    <td style="font-family:'Courier New',Courier,monospace;font-size:36px;line-height:44px;font-weight:700;letter-spacing:8px;color:#ffffff;padding:6px 0 10px 8px;text-align:center;">
+      ${esc(code)}
+    </td>
+  </tr>`
+      : '';
     const html = renderEmail({
       heading: 'Přihlášení do kabinetu ✨',
-      intro: `Dobrý den, pro přihlášení do vašeho klientského kabinetu ${esc(SALON_NAME)} klikněte na tlačítko níže.`,
-      rows: [detailRow('E-mail', email), detailRow('Platnost odkazu', '15 minut')].join(''),
-      note: 'Odkaz platí 15 minut a lze ho použít jen jednou. Pokud jste o přihlášení nežádali, tento e-mail ignorujte.',
+      intro: code
+        ? `Dobrý den, zadejte tento kód na stránce přihlášení do klientského kabinetu ${esc(SALON_NAME)}, nebo klikněte na tlačítko níže.`
+        : `Dobrý den, pro přihlášení do vašeho klientského kabinetu ${esc(SALON_NAME)} klikněte na tlačítko níže.`,
+      rows: [codeRows, detailRow('E-mail', email), detailRow('Platnost', '15 minut')].join(''),
+      note: 'Kód i odkaz platí 15 minut a lze je použít jen jednou. Pokud jste o přihlášení nežádali, tento e-mail ignorujte.',
       ctaLabel: 'PŘIHLÁSIT SE',
       ctaUrl: url,
     });
     return { subject, html };
   },
 
-  async sendCabinetLogin(email, url) {
-    const { subject, html } = this.buildCabinetLogin(email, url);
+  async sendCabinetLogin(email, url, code) {
+    const { subject, html } = this.buildCabinetLogin(email, url, code);
     return this.sendEmail({ to: email, subject, html });
   },
 
@@ -1013,7 +1030,8 @@ export default {
     if (type === 'cabinet-login') {
       return this.buildCabinetLogin(
         'preview@example.com',
-        `${SITE_URL}/cabinet/verify?token=preview-token`
+        `${SITE_URL}/cabinet/verify?token=preview-token`,
+        '482915'
       );
     }
     if (type === 'chat-reply') {

@@ -4,12 +4,16 @@
  * PM2-процесс. Два режима по роуту:
  *  - POST /api/cabinet/login — строгий: per-email 5/15мин + per-IP 20/15мин
  *    (magic-link рассылает письма → режем спам/перебор email-ов);
+ *  - POST /api/cabinet/login/code — per-email 10/15мин + per-IP 30/15мин (s343);
  *  - остальные ручки кабинета — щадящий per-IP 300/5мин.
  */
 import { clientIp } from '../utils/client-ip'
 const LOGIN_WINDOW_MS = 15 * 60 * 1000 // 15 минут
 const MAX_LOGIN_PER_EMAIL = 5
 const MAX_LOGIN_PER_IP = 20
+// s343: ввод кода из письма — отдельный счётчик (перебор 6 цифр)
+const MAX_CODE_PER_EMAIL = 10
+const MAX_CODE_PER_IP = 30
 
 const GENERAL_WINDOW_MS = 5 * 60 * 1000 // 5 минут
 const MAX_GENERAL_PER_IP = 300
@@ -22,12 +26,14 @@ interface Bucket {
 const emailBuckets = new Map<string, Bucket>()
 const loginIpBuckets = new Map<string, Bucket>()
 const generalIpBuckets = new Map<string, Bucket>()
+const codeEmailBuckets = new Map<string, Bucket>()
+const codeIpBuckets = new Map<string, Bucket>()
 
 let lastSweep = 0
 const sweep = (now: number) => {
   if (now - lastSweep < GENERAL_WINDOW_MS) return
   lastSweep = now
-  for (const map of [emailBuckets, loginIpBuckets, generalIpBuckets]) {
+  for (const map of [emailBuckets, loginIpBuckets, generalIpBuckets, codeEmailBuckets, codeIpBuckets]) {
     for (const [key, b] of map) {
       if (b.resetAt <= now) map.delete(key)
     }
@@ -67,7 +73,19 @@ export default (_config: unknown, { strapi }: { strapi: any }) => {
     const isLogin =
       ctx.request.method === 'POST' && String(ctx.request.path || '').endsWith('/cabinet/login')
 
-    if (isLogin) {
+    const isCode =
+      ctx.request.method === 'POST' && String(ctx.request.path || '').endsWith('/cabinet/login/code')
+
+    if (isCode) {
+      const email = String(ctx.request.body?.email || '').toLowerCase().trim() || '?'
+      const emailBucket = hit(codeEmailBuckets, email, now, LOGIN_WINDOW_MS)
+      const ipBucket = hit(codeIpBuckets, ip, now, LOGIN_WINDOW_MS)
+      if (emailBucket.count > MAX_CODE_PER_EMAIL || ipBucket.count > MAX_CODE_PER_IP) {
+        const resetAt = Math.max(emailBucket.resetAt, ipBucket.resetAt)
+        tooMany(ctx, strapi, resetAt, now, `code ip=${ip} email=${email} (e=${emailBucket.count} ip=${ipBucket.count})`)
+        return
+      }
+    } else if (isLogin) {
       const email = String(ctx.request.body?.email || '').toLowerCase().trim() || '?'
       const emailBucket = hit(emailBuckets, email, now, LOGIN_WINDOW_MS)
       const ipBucket = hit(loginIpBuckets, ip, now, LOGIN_WINDOW_MS)

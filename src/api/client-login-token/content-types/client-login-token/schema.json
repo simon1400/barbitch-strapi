@@ -5,7 +5,7 @@
     "singularName": "client-login-token",
     "pluralName": "client-login-tokens",
     "displayName": "Login-токены кабинета (клиенты)",
-    "description": "Одноразовые magic-link токены входа в личный кабинет клиента (хранится только sha256-хэш, TTL 15 мин)"
+    "description": "Одноразовые токены входа в личный кабинет клиента: ссылка + код из 6 цифр из того же письма (хранятся только хэши, TTL 15 мин)"
   },
   "options": {
     "draftAndPublish": false
@@ -23,6 +23,14 @@
     },
     "usedAt": {
       "type": "datetime"
+    },
+    "codeHash": {
+      "type": "string",
+      "private": true
+    },
+    "codeAttempts": {
+      "type": "integer",
+      "default": 0
     },
     "email": {
       "type": "string"

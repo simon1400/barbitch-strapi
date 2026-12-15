@@ -11,7 +11,15 @@
  */
 import crypto from 'crypto';
 
-import { cabinetEnabled, signClientSession } from '../../../utils/client-jwt';
+import {
+  cabinetEnabled,
+  LOGIN_CODE_MAX_ATTEMPTS,
+  loginCodeHash,
+  newLoginCode,
+  normalizeLoginCode,
+  sameHash,
+  signClientSession,
+} from '../../../utils/client-jwt';
 import { refusedInCabinet } from '../../../utils/unsubscribe-token';
 import { pragueDateOf, utcToPragueMinClamped, minToHHMM } from '../../booking-engine/services/slots-core';
 
@@ -90,11 +98,16 @@ export default {
     }
 
     // Сырой токен живёт только в письме; в БД — sha256-хэш.
+    // s343: в том же письме код из 6 цифр — вводится там, где клиентка вписала e-mail
+    // (ссылка часто открывается в другом браузере, и вход оставался «не там»).
     const token = crypto.randomUUID();
+    const code = newLoginCode();
     const expiresAt = new Date(Date.now() + LOGIN_TOKEN_TTL_MIN * 60 * 1000).toISOString();
     await strapi.documents(LOGIN_TOKEN_UID).create({
       data: {
         tokenHash: sha256(token),
+        codeHash: loginCodeHash(email, code),
+        codeAttempts: 0,
         expiresAt,
         email,
         client: { documentId: client.documentId },
@@ -105,11 +118,11 @@ export default {
     try {
       const res = await strapi
         .service('api::booking-engine.booking-notify')
-        .sendCabinetLogin(email, url);
+        .sendCabinetLogin(email, url, code);
       // Письмо реально не ушло (нет RESEND_API_KEY / ENGINE_NOTIFY_DRY) —
       // ссылка в лог, чтобы вход был проверяем на dev. В прод-режиме не логируется.
       if (res?.skipped || res?.dry) {
-        strapi.log.info(`client-cabinet DRY login link (${email}): ${url}`);
+        strapi.log.info(`client-cabinet DRY login link (${email}): ${url} code ${code}`);
       }
     } catch (e) {
       // Не палим существование email наружу — сбой письма только в лог.
@@ -120,7 +133,7 @@ export default {
     return { ok: true };
   },
 
-  // ── verify: одноразовое погашение токена → JWT ──
+  // ── verify: одноразовое погашение токена по ссылке → JWT ──
 
   async verify(rawToken) {
     this.assertEnabled();
@@ -144,7 +157,61 @@ export default {
       throw new CabinetError(410, 'token_invalid', 'Odkaz je neplatný nebo vypršel');
     }
 
-    const nowIso = new Date(now).toISOString();
+    return this.redeem(rec);
+  },
+
+  // ── verifyCode: код из письма (s343) → тот же вход, что по ссылке ──
+  // Подходит код любого ещё живого письма этого e-mail (клиентка могла нажать
+  // «Poslat znovu»). Неверный ввод считается на всех живых токенах: после
+  // LOGIN_CODE_MAX_ATTEMPTS код мёртв (ссылка из письма работает дальше).
+
+  async verifyCode(rawEmail, rawCode) {
+    this.assertEnabled();
+    const email = normalizeEmail(rawEmail);
+    const code = normalizeLoginCode(rawCode);
+    if (!looksLikeEmail(email) || !code) {
+      throw new CabinetError(400, 'code_invalid', 'Kód není správný');
+    }
+
+    const rows = await strapi.documents(LOGIN_TOKEN_UID).findMany({
+      filters: {
+        email: { $eq: email },
+        usedAt: { $null: true },
+        expiresAt: { $gt: new Date().toISOString() },
+        codeHash: { $notNull: true },
+      },
+      sort: 'createdAt:desc',
+      populate: { client: { fields: ['name', 'email', 'emailVerifiedAt'] } },
+      limit: 5,
+    });
+    const alive = rows.filter((r) => r.client && (r.codeAttempts || 0) < LOGIN_CODE_MAX_ATTEMPTS);
+    if (!alive.length) {
+      throw new CabinetError(410, 'code_expired', 'Kód vypršel. Pošlete si prosím nový.');
+    }
+
+    const hash = loginCodeHash(email, code);
+    const rec = alive.find((r) => sameHash(r.codeHash, hash));
+    if (!rec) {
+      let left = 0;
+      for (const r of alive) {
+        const attempts = (r.codeAttempts || 0) + 1;
+        left = Math.max(left, LOGIN_CODE_MAX_ATTEMPTS - attempts);
+        await strapi.documents(LOGIN_TOKEN_UID).update({
+          documentId: r.documentId,
+          data: { codeAttempts: attempts },
+        });
+      }
+      if (left <= 0) {
+        throw new CabinetError(410, 'code_expired', 'Příliš mnoho pokusů. Pošlete si prosím nový kód.');
+      }
+      throw new CabinetError(400, 'code_invalid', 'Kód není správný');
+    }
+    return this.redeem(rec);
+  },
+
+  // Погашение токена (общий конец входа по ссылке и по коду) → {jwt, client}
+  async redeem(rec) {
+    const nowIso = new Date().toISOString();
     // первый вход = e-mail ещё не был подтверждён (для бонуса за регистрацию ниже)
     const firstLogin = !rec.client.emailVerifiedAt;
     await strapi.documents(LOGIN_TOKEN_UID).update({
