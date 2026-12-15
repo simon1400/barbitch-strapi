@@ -24,6 +24,7 @@ import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-t
 const BOOKING_UID = 'api::booking.booking';
 
 const SITE_URL = process.env.PUBLIC_SITE_URL || 'https://barbitch.cz';
+const ADMIN_URL = process.env.ADMIN_APP_URL || 'https://admin.barbitch.cz';
 const SALON_NAME = 'Bar.Bitch Brno';
 const SALON_ADDRESS = 'Křenová 294/16, Brno 602 00';
 const SALON_PHONE = '+420 776 527 194';
@@ -123,6 +124,9 @@ export interface BookingNotifyView {
   clientPhone: string;
   cancelUrl: string;
   manageUrl: string; // страница «Moje rezervace»: перенос термина + отмена
+  // Бронь в календаре админки: тот же контракт ?date=&highlight=, что у push и
+  // «Uzavření směny» — день брони открывается, карточка докручивается и мигает.
+  calendarUrl: string;
   // s340: odkaz na odhlášení nabídek v potvrzení; '' = už odhlášená / bez karty / bez klíče
   unsubscribeUrl: string;
 }
@@ -194,6 +198,10 @@ const viewFromBookingDoc = (booking): BookingNotifyView => {
     clientPhone: booking.client?.phone || '',
     cancelUrl: booking.cancelToken ? `${SITE_URL}/rezervace/zrusit/${booking.cancelToken}` : '',
     manageUrl: booking.cancelToken ? `${SITE_URL}/rezervace/${booking.cancelToken}` : '',
+    calendarUrl:
+      booking.documentId && /^\d{4}-\d{2}-\d{2}$/.test(String(booking.date || ''))
+        ? `${ADMIN_URL}/calendar?date=${booking.date}&highlight=${encodeURIComponent(booking.documentId)}`
+        : '',
     unsubscribeUrl:
       booking.client?.documentId && !booking.client.reminderOptOut && !refusedInCabinet(booking.client)
         ? unsubscribeLinks(booking.client.documentId, 'confirmation')?.pageUrl || ''
@@ -535,8 +543,14 @@ export default {
       );
       for (const p of discountParts(v)) L.push(`${p.icon} ${esc(p.text)}`);
     }
-    // клиент (без телефона)
-    if (v.clientName) L.push(`👤 ${esc(v.clientName)}`);
+    // клиент (без телефона); имя — ссылка на бронь в календаре админки
+    if (v.clientName) {
+      L.push(
+        v.calendarUrl
+          ? `👤 <a href="${esc(v.calendarUrl)}">${esc(v.clientName)}</a>`
+          : `👤 ${esc(v.clientName)}`
+      );
+    }
     return L.join('\n');
   },
 
