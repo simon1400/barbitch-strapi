@@ -185,11 +185,19 @@ export default {
     );
   },
 
-  // s329: POST /api/engine/admin/vouchers/paper/:id/mail {kind: paid|ready|shipped} — „Poslat znovu“
+  // s329: POST /api/engine/admin/vouchers/paper/:id/mail {kind: paid|ready|shipped, trackingNumber?} — „Poslat znovu“
+  // s347: u „odesláno“ (AlzaBox / doporučeně) jde číslo zásilky doplnit nebo opravit, dokud e-mail neodešel
   async adminPaperVoucherMail(ctx) {
     const session = requireAdmin(ctx);
     if (!session) return;
-    await handle(ctx, () => voucherFulfillmentSvc().resendMail({ id: ctx.params.id, kind: ctx.request.body?.kind }));
+    await handle(ctx, () =>
+      voucherFulfillmentSvc().resendMail({
+        session,
+        id: ctx.params.id,
+        kind: ctx.request.body?.kind,
+        trackingNumber: ctx.request.body?.trackingNumber,
+      })
+    );
   },
 
   // s329: GET /api/engine/admin/vouchers/:id/print — PDF A4 k tisku (jakýkoli zaplacený voucher)

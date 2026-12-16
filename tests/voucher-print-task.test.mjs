@@ -195,3 +195,47 @@ test('шаг в очереди закрывает задачу, «Poslat znovu»
   await fsvc.cancel(VDOC);
   assert.deepEqual(c.closed.map((x) => x.action), ['cancel']);
 });
+
+// s347: «Odesláno» нажато раньше, чем был номер посылки → номер вписывается при «Poslat znovu»
+test('Poslat znovu: номер посылки сохраняется и уходит в письме; после письма не меняется', async () => {
+  process.env.CAMPAIGN_SEND_SECRET = 'x';
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: true, json: async () => ({ success: true }) };
+  };
+  try {
+    const shipped = { ...paperVoucher, deliveryMethod: 'alzabox', fulfillmentStatus: 'shipped', email: 'a@b.cz', shippedAt: '2026-12-16T10:00:00Z', fulfillmentMailError: 'shipped: Missing trackingNumber', fulfillmentHistory: [] };
+    let voucher = { ...shipped };
+    let c = stub({ voucher, roster });
+    await fsvc.resendMail({ session: { username: 'Majitel' }, id: VDOC, kind: 'shipped', trackingNumber: ' zx-123 4567 ' });
+    assert.equal(voucher.trackingNumber, 'ZX1234567');
+    assert.deepEqual(voucher.fulfillmentHistory.map((h) => [h.action, h.by, h.tracking]), [['tracking', 'Majitel', 'ZX1234567']]);
+    assert.equal(sent.at(-1).trackingNumber, 'ZX1234567', 'письмо — уже с номером');
+    assert.ok(voucher.shippedMailSentAt);
+    assert.equal(voucher.fulfillmentMailError, null);
+
+    // без номера (AlzaBox) — просто письмо, номер не трогаем
+    voucher = { ...shipped };
+    c = stub({ voucher, roster });
+    await fsvc.resendMail({ id: VDOC, kind: 'shipped' });
+    assert.equal(voucher.trackingNumber, undefined);
+    assert.equal(c.updates.length, 1, 'только отметка об отправке');
+
+    // неверный номер — ошибка, письмо не уходит
+    voucher = { ...shipped };
+    stub({ voucher, roster });
+    const before = sent.length;
+    await assert.rejects(fsvc.resendMail({ id: VDOC, kind: 'shipped', trackingNumber: '12' }), /6–20/);
+    assert.equal(sent.length, before);
+
+    // письмо уже ушло — номер не меняется
+    voucher = { ...shipped, shippedMailSentAt: '2026-12-16T11:00:00Z', trackingNumber: 'AAA111' };
+    stub({ voucher, roster });
+    await assert.rejects(fsvc.resendMail({ id: VDOC, kind: 'shipped', trackingNumber: 'BBB222' }), /už odešel/);
+    assert.equal(voucher.trackingNumber, 'AAA111');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

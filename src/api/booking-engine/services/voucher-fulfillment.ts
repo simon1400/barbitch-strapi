@@ -302,9 +302,13 @@ export default {
     return mapPaper(fresh, await this._cardPaid([fresh.documentId]));
   },
 
-  /** Admin: „Poslat znovu“ — jen e-mail, který k aktuálnímu stavu patří a ještě neodešel. */
-  async resendMail({ id, kind }) {
-    const v = await this._find(id);
+  /**
+   * Admin: „Poslat znovu“ — jen e-mail, který k aktuálnímu stavu patří a ještě neodešel.
+   * s347: u „odesláno“ (AlzaBox / doporučeně) s ním jde doplnit nebo opravit číslo zásilky —
+   * „Odesláno“ se kliklo dřív, než bylo číslo; po odeslání e-mailu už číslo neměníme.
+   */
+  async resendMail({ session = null, id, kind, trackingNumber = undefined }: any) {
+    let v = await this._find(id);
     if (!isPaperDelivery(v.deliveryMethod) || !v.email) throw new FulfillmentError(409, 'no_email', 'Voucher nemá e-mail');
     const allowed =
       kind === 'paid'
@@ -315,6 +319,32 @@ export default {
             ? !v.shippedMailSentAt && ['shipped', 'done'].includes(v.fulfillmentStatus) && SHIPPED_DELIVERY.includes(v.deliveryMethod)
             : false;
     if (!allowed) throw new FulfillmentError(409, 'mail_not_needed', 'Tento e-mail už odešel nebo teď nepatří');
+    const raw = String(trackingNumber ?? '').trim();
+    if (kind === 'shipped' && raw && (TRACKED_DELIVERY.includes(v.deliveryMethod) || v.deliveryMethod === 'alzabox')) {
+      const tracking = normalizeTracking(raw, v.deliveryMethod);
+      if (!tracking) {
+        throw new FulfillmentError(
+          400,
+          'invalid_trackingNumber',
+          v.deliveryMethod === 'alzabox' ? 'Číslo zásilky — jen písmena a číslice (6–20)' : 'Zadejte podací číslo z České pošty (např. RR123456789CZ)'
+        );
+      }
+      if (tracking !== v.trackingNumber) {
+        const by = String(session?.username || '?').slice(0, 100);
+        const history = Array.isArray(v.fulfillmentHistory) ? v.fulfillmentHistory : [];
+        const won = await this._set(
+          v.documentId,
+          {
+            trackingNumber: tracking,
+            fulfillmentHistory: [...history, { at: new Date().toISOString(), by, action: 'tracking', tracking }].slice(-HISTORY_MAX),
+          },
+          { shippedMailSentAt: { $null: true } }
+        );
+        if (!won) throw new FulfillmentError(409, 'mail_not_needed', 'Tento e-mail už odešel nebo teď nepatří');
+        strapi.log.info(`voucher paper: ${v.idVoucher} → číslo zásilky ${tracking} · ${by}`);
+        v = await this._find(v.documentId);
+      }
+    }
     const r = await this.sendMail(kind, v.documentId);
     if (!r.ok) throw new FulfillmentError(502, 'mail_failed', `E-mail neodešel: ${r.error}`);
     const fresh = await this._find(v.documentId);
