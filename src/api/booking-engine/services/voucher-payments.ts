@@ -486,6 +486,8 @@ export default {
         if (!won) return p;
         strapi.log.info(`voucher-payments: ZAPLACENO ${p.transId} · voucher ${p.idVoucher} · ${chargedOf(p)} Kč`);
         void this._notifyPaid(p, today);
+        // s345: tištěný voucher → úkol „Vytisknout a zabalit“ administrátorce ze směny (chyba nic neshodí)
+        if (paper) void fulfillmentSvc().createPrintTask(p.voucherDocId);
         await this._sendVoucherMail(p, today);
       } else if (to === 'cancelled') {
         const won = await this._claim(p.id, 'cancelled', {

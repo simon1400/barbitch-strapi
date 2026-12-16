@@ -67,6 +67,9 @@
     "version": {
       "type": "integer",
       "default": 0
+    },
+    "source": {
+      "type": "string"
     }
   }
 }

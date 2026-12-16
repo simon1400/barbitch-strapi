@@ -18,8 +18,13 @@
  *
  * Всё — чтение. Гейт — owner + manager + administrator, в контроллере.
  *
+ * s345 (просьба владельца): свой день рождения тому, кто смотрит, не показывается — ни
+ * сотруднице (её карточка по сессии), ни владельцу (постоянная дата `owner`).
+ *
  * Верх файла — чистые функции (tests/birthdays.test.mjs), ниже — сервис.
  */
+
+import { findSessionPersonal } from '../../../utils/staff-identity';
 
 const PERSONAL_UID = 'api::personal.personal';
 
@@ -97,11 +102,14 @@ export const nextOccurrence = (day: number, month: number, today: string) => {
  * Если в горизонт не попал никто — отдаётся самый ближайший день рождения
  * (при совпадении даты — все, у кого он в этот день), `nearestOnly: true`.
  */
-export const buildBirthdays = (rows: any[], today: string, management: boolean, fixed = FIXED_DATES) => {
+export const buildBirthdays = (rows: any[], today: string, management: boolean, fixed = FIXED_DATES, exclude: string[] = []) => {
   const todayYear = Number(today.slice(0, 4));
   const all = [];
   const unknown: string[] = [];
+  // s345: свой день рождения смотрящему не показываем (documentId карточки или ключ постоянной даты)
+  const skip = new Set(exclude.filter(Boolean));
   for (const r of rows || []) {
+    if (skip.has(r?.documentId)) continue;
     const name = String(r?.name ?? '').trim();
     if (!name || name.startsWith('❌')) continue;
     const birth = parseBirth(r.dateBirth, todayYear);
@@ -121,6 +129,7 @@ export const buildBirthdays = (rows: any[], today: string, management: boolean, 
     });
   }
   for (const f of fixed) {
+    if (skip.has(f.docId)) continue;
     const { next, daysLeft } = nextOccurrence(f.day, f.month, today);
     all.push({
       docId: f.docId,
@@ -151,6 +160,9 @@ export default {
       limit: 200,
     });
     const management = session?.role === 'owner' || session?.role === 'manager';
+    // s345: себя — не показывать; сбой поиска карточки не роняет карточку дней рождения
+    const me = session?.role === 'owner' ? null : await findSessionPersonal(strapi, session, { fields: ['name'] }).catch(() => null);
+    const exclude = session?.role === 'owner' ? ['owner'] : me?.documentId ? [me.documentId] : [];
     return buildBirthdays(
       (rows || []).map((p) => ({
         documentId: p.documentId,
@@ -159,7 +171,9 @@ export default {
         dateBirth: p.oficial?.dateBirth,
       })),
       pragueToday(now),
-      management
+      management,
+      FIXED_DATES,
+      exclude
     );
   },
 };

@@ -129,6 +129,10 @@ function fresh() {
         const rows = db[uid].filter((r) => matches(r, filters)).slice(0, limit ?? 1000);
         return populate?.personal ? rows.map(withPersonal) : clone(rows);
       },
+      // s345: системная задача — есть ли уже с этим source
+      async findFirst(args = {}) {
+        return (await this.findMany({ ...args, limit: 1 }))[0] ?? null;
+      },
       async findOne({ documentId, populate }) {
         await tick();
         const r = db[uid].find((x) => x.documentId === documentId);
@@ -853,3 +857,55 @@ test('s265 передача задачи: исполнительница → к�
   await svc.act({ session: admin, id: one.documentId, body: { action: 'done' }, now })
   await expectErr(svc.act({ session: admin, id: one.documentId, body: { action: 'handover', to: OLGA }, now }), 409, 'bad_transition')
 })
+
+test('s345: системная задача — ставит сервер, повтор не дублирует, «Hotovo» закрывает сразу, closeBySource закрывает/отменяет', async () => {
+  const st = fresh();
+  const src = 'voucher-print:vouch000000000000000001';
+  const r1 = await svc.createSystem({ source: src, title: 'Vytisknout a zabalit voucher 1234', description: 'Postup…', dueDate: '2026-10-02', personal: VIKA, now });
+  assert.equal(r1.created, true);
+  const r2 = await svc.createSystem({ source: src, title: 'znovu', personal: OLGA, now });
+  assert.equal(r2.created, false, 'тот же source — вторую не создаём');
+  assert.equal(st.rows[TASK].length, 1);
+  const row = { ...st.rows[TASK][0], personal: { documentId: VIKA } };
+  assert.deepEqual(
+    [row.assignee, row.createdByRole, row.createdByName, st.rows[TASK][0].personalDocId, row.status, row.source],
+    ['administrator', 'owner', 'Systém', VIKA, 'open', src]
+  );
+  await tick();
+  assert.deepEqual(st.pushes.map((p) => [p.kind, p.personal]), [['created', VIKA]], 'push дежурной');
+  // правила: администраторке «hotovo» сразу в «převzato», владелец может отменить
+  const keys = (task, role) => Object.keys(T.transitionsFor({ ...task }, role)).sort().join(',');
+  assert.equal(T.isAutoTask(row), true);
+  assert.equal(T.closesOnDone(row), true);
+  assert.equal(keys(row, 'administrator'), 'comment,done,handover,progress');
+  assert.equal(T.transitionsFor(row, 'administrator').done.to, 'accepted');
+  assert.equal(keys(row, 'owner'), 'cancel,comment,handover,reopen');
+  // дежурная видит свою, другая — нет; в строке наружу — auto
+  const list = await svc.list({ session: admin, now });
+  assert.equal(list.tasks.length, 1);
+  assert.equal(list.tasks[0].auto, true);
+  assert.equal((await svc.list({ session: olga, now })).tasks.length, 0);
+  // «Hotovo» дежурной — закрыто без принятия
+  const done = await svc.act({ session: admin, id: row.documentId, body: { action: 'done' }, now });
+  assert.equal(done.task.status, 'accepted');
+  // closeBySource по закрытой — ничего
+  assert.deepEqual(await svc.closeBySource(src, { action: 'done', by: 'Vika', role: 'administrator', now }), { closed: 0 });
+
+  // вторая — всем (personal null), закрывается шагом в очереди
+  const src2 = 'voucher-print:vouch000000000000000002';
+  await svc.createSystem({ source: src2, title: 'Voucher 2', now });
+  const t2 = st.rows[TASK].find((t) => t.source === src2);
+  assert.equal(t2.personalDocId ?? null, null);
+  assert.equal((await svc.list({ session: olga, now })).tasks.length, 1, 'общая видна всем администраторкам');
+  assert.deepEqual(await svc.closeBySource(src2, { action: 'done', by: 'Olga Eremina', role: 'administrator', text: 'Ve frontě: označeno jako vytištěné', now }), { closed: 1 });
+  assert.equal(t2.status, 'accepted');
+  assert.equal(t2.closedBy, 'Olga Eremina');
+  assert.equal(t2.events.at(-1).kind, 'done');
+  // третья — возврат денег отменяет
+  const src3 = 'voucher-print:vouch000000000000000003';
+  await svc.createSystem({ source: src3, title: 'Voucher 3', personal: VIKA, now });
+  await svc.closeBySource(src3, { action: 'cancel', by: 'Systém', role: 'owner', text: 'Peníze vráceny', now });
+  assert.equal(st.rows[TASK].find((t) => t.source === src3).status, 'cancelled');
+  // без source — ошибка (обычные задачи так не создаются)
+  await expectErr(svc.createSystem({ source: ' ', title: 'x', now }), 400, 'bad_source');
+});

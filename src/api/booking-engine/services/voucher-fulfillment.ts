@@ -15,6 +15,11 @@
  * e-mail. Chyba e-mailu stav nevrací — zapíše se do `fulfillmentMailError`, v adminu „Poslat znovu“.
  * E-maily a tiskové PDF dělá web (client-routy se serverovým tajemstvím CAMPAIGN_SEND_SECRET);
  * PDF voucheru se u tištěného voucheru e-mailem neposílá nikdy.
+ *
+ * s345: zaplacený tištěný voucher z webu → úkol „Vytisknout a zabalit“ administrátorce, která má
+ * podle rozpisu směn (`shift`) službu (`createPrintTask`; po zavírací době — další směna; jméno
+ * nejde jednoznačně přiřadit → úkol všem administrátorkám). Krok ve frontě (vytištěno / připraveno /
+ * odesláno / vydáno) úkol uzavře, vrácení peněz ho zruší (`owner-tasks.closeBySource`).
  */
 
 import {
@@ -30,12 +35,16 @@ import {
   isPaperDelivery,
   normalizeTracking,
   pickupPointLine,
+  printTaskText,
   SHIPPED_DELIVERY,
   surchargeSplit,
   TRACKED_DELIVERY,
   trackingUrl,
   validUntilOf,
 } from './voucher-payments-core';
+import { pragueDateOf, pragueMinOf } from './slots-core';
+import { findWorkingAdmins } from '../../../utils/staff-roster';
+import { dutyMondays, matchDutyAdmin, pickDutyDay } from '../../../utils/duty-admin';
 
 /** Všechny tištěné formy (fronta). */
 const PAPER_METHODS = DELIVERY_METHODS.filter((d) => d !== 'email');
@@ -43,6 +52,11 @@ const PAPER_METHODS = DELIVERY_METHODS.filter((d) => d !== 'email');
 const HISTORY_MAX = 30;
 
 const VOUCHER_UID = 'api::voucher.voucher';
+const SHIFT_UID = 'api::shift.shift';
+const SALON_HOUR_UID = 'api::salon-hour.salon-hour';
+const tasksSvc = () => strapi.service('api::booking-engine.owner-tasks');
+/** s345: `source` úkolu „vytisknout a zabalit“ (jeden na voucher). */
+export const printTaskSource = (voucherDocId: string) => `voucher-print:${voucherDocId}`;
 const CLIENT_URL = (process.env.PUBLIC_SITE_URL || 'https://barbitch.cz').replace(/\/+$/, '');
 const DOC_ID = /^[a-z0-9]{20,40}$/;
 /** Hotové a zrušené zakázky zůstávají v bloku ještě týden (kontrola, co se stalo). */
@@ -66,6 +80,14 @@ const ACTION_MESSAGE = {
   shipped: 'Voucher už je odeslaný — obnovte seznam',
   done: 'Tento krok teď nejde — obnovte seznam',
   resend: 'Znovu poslat jde jen u odeslaného obyčejného psaní — obnovte seznam',
+};
+
+/** s345: text do historie úkolu, když ho uzavře krok ve frontě. */
+const ACTION_DONE_TEXT = {
+  printed: 'označeno jako vytištěné',
+  ready: 'připraveno k vyzvednutí',
+  shipped: 'odesláno',
+  done: 'vydáno / hotovo',
 };
 
 const FIELDS = [
@@ -271,6 +293,9 @@ export default {
     if (!won) throw new FulfillmentError(409, 'stale', ACTION_MESSAGE[action]);
     strapi.log.info(`voucher paper: ${v.idVoucher} → ${action} · ${by}`);
 
+    // s345: krok ve frontě = voucher je vytištěný → úkol „vytisknout a zabalit“ je hotový
+    if (action !== 'resend') await this._closePrintTask(v.documentId, 'done', { by, role: session?.role, text: `Ve frontě: ${ACTION_DONE_TEXT[action] || action}` });
+
     const kind = FULFILLMENT_MAIL[action];
     if (kind) await this.sendMail(kind, v.documentId);
     const fresh = await this._find(v.documentId);
@@ -413,10 +438,53 @@ export default {
 
   /** Vrácení peněz (voucher-payments.refund): zakázka končí, nic se netiskne ani neposílá. */
   async cancel(documentId: string) {
-    return this._set(
+    const won = await this._set(
       documentId,
       { fulfillmentStatus: 'cancelled', fulfillmentCancelledAt: new Date() },
       { fulfillmentStatus: { $in: ['new', 'printed', 'ready', 'shipped', 'done'] } }
     );
+    await this._closePrintTask(documentId, 'cancel', { by: 'Systém', role: 'owner', text: 'Peníze vráceny — voucher se netiskne' });
+    return won;
+  },
+
+  /**
+   * s345: úkol „Vytisknout a zabalit“ po zaplacení tištěného voucheru na webu. Komu: administrátorka
+   * ze směny (rozpis `shift`), která se zakázkou bude zabývat — dnes, když salon ještě má otevřeno,
+   * jinak nejbližší další směna. Jméno z rozpisu nejde jednoznačně přiřadit → všem administrátorkám.
+   * Nikdy nehází: chyba úkolu nesmí shodit platbu ani e-mail.
+   */
+  async createPrintTask(documentId: string, now = new Date()) {
+    try {
+      const v = await this._find(documentId);
+      if (!isPaperDelivery(v.deliveryMethod) || v.deliveryMethod === 'handover' || v.fulfillmentStatus !== 'new') return null;
+      const today = pragueDateOf(now);
+      const [weeks, hours, admins] = await Promise.all([
+        strapi.documents(SHIFT_UID).findMany({ status: 'draft', filters: { from: { $in: dutyMondays(today) } }, fields: ['from'], populate: { days: true }, limit: 10 }),
+        strapi.documents(SALON_HOUR_UID).findMany({ filters: { date: { $eq: today } }, fields: ['closeMin'], limit: 1 }),
+        findWorkingAdmins(strapi),
+      ]);
+      const duty = pickDutyDay(new Map(weeks.map((w) => [String(w.from).slice(0, 10), w.days || {}])), {
+        today,
+        nowMin: pragueMinOf(now),
+        closeMin: hours.length ? (hours[0].closeMin ?? null) : undefined,
+      });
+      const person = matchDutyAdmin(duty.name, admins);
+      const { title, description } = printTaskText(v, { duty: person ? '' : duty.name });
+      const res = await tasksSvc().createSystem({ source: printTaskSource(v.documentId), title, description, dueDate: duty.date, personal: person?.documentId || null, now });
+      strapi.log.info(`voucher paper: ${v.idVoucher} → úkol ${res.created ? 'vytvořen' : 'už existuje'} · ${duty.date} · ${person ? person.name : `všem (rozpis: ${duty.name || '—'})`}`);
+      return res;
+    } catch (e) {
+      strapi.log.error(`voucher paper: úkol k voucheru ${documentId} se nepodařilo vytvořit — ${e?.message || e}`);
+      return null;
+    }
+  },
+
+  /** s345: uzavřít / zrušit úkol „Vytisknout a zabalit“. Chyba úkolu krok ve frontě neshodí. */
+  async _closePrintTask(documentId: string, action: 'done' | 'cancel', { by, role, text }: { by: string; role?: string; text: string }) {
+    try {
+      await tasksSvc().closeBySource(printTaskSource(documentId), { action, by, role: role || 'owner', text });
+    } catch (e) {
+      strapi.log.error(`voucher paper: úkol k voucheru ${documentId} se nepodařilo uzavřít — ${e?.message || e}`);
+    }
   },
 };

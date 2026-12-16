@@ -679,3 +679,46 @@ export const businessDaysSince = (fromYmd: string, todayYmd: string) => {
   }
   return n;
 };
+
+/**
+ * s345: задача администраторке «распечатать и упаковать» по оплаченному бумажному ваучеру
+ * (voucher-fulfillment.createPrintTask). `duty` — имя из графика, если задача ушла всем.
+ */
+export const printTaskText = (
+  v: {
+    idVoucher?: unknown;
+    sum?: unknown;
+    serviceName?: string | null;
+    for?: string | null;
+    deliveryMethod?: string | null;
+    recipientName?: string | null;
+    addressStreet?: string | null;
+    addressCity?: string | null;
+    addressZip?: string | null;
+    pickupPoint?: Partial<PickupPoint> | null;
+  },
+  { duty = '' }: { duty?: string } = {}
+) => {
+  const what = v.serviceName ? String(v.serviceName) : `${Number(v.sum) || 0} Kč`;
+  const how =
+    v.deliveryMethod === 'pickup'
+      ? 'vyzvednutí v salonu'
+      : v.deliveryMethod === 'alzabox'
+        ? 'do AlzaBoxu'
+        : isPostal(v.deliveryMethod)
+          ? 'poslat poštou'
+          : DELIVERY_LABEL[v.deliveryMethod as DeliveryMethod] || '';
+  const title = `Vytisknout a zabalit voucher ${v.idVoucher ?? ''} · ${what}${how ? ` · ${how}` : ''}`.replace(/\s+/g, ' ').trim();
+  const lines = [
+    `Na webu byl zaplacen tištěný voucher č. ${v.idVoucher ?? '—'} (${what}).`,
+    v.for ? `Pro: ${v.for}` : '',
+    `Doručení: ${DELIVERY_LABEL[v.deliveryMethod as DeliveryMethod] || v.deliveryMethod || '—'}`,
+    v.recipientName ? `Adresát: ${v.recipientName}` : '',
+    addressLine(v) ? `Adresa: ${addressLine(v)}` : '',
+    v.deliveryMethod === 'alzabox' && pickupPointLine(v.pickupPoint) ? `AlzaBox: ${pickupPointLine(v.pickupPoint)}` : '',
+    '',
+    'Postup: Vouchery → „Tištěné vouchery – k vyřízení“ → „🖨 Vytisknout voucher“ (růžový papír), složit a zabalit, pak „Označit jako vytištěný“. Úkol se tím uzavře sám.',
+    duty ? `Podle rozpisu má směnu: ${duty}.` : '',
+  ];
+  return { title, description: lines.filter((l, i, a) => l || (i > 0 && a[i - 1])).join('\n').trim() };
+};

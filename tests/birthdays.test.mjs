@@ -14,9 +14,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const file = path.resolve(import.meta.dirname, '../src/api/booking-engine/services/birthdays.ts');
-const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+const toJs = (f) =>
+  ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
+// s345: сервис ищет карточку смотрящего — staff-identity подставляется своим модулем
+const identityUrl = 'data:text/javascript;base64,' + Buffer.from(toJs(path.resolve(import.meta.dirname, '../src/utils/staff-identity.ts')), 'utf8').toString('base64');
+const js = toJs(file).split("from '../../../utils/staff-identity'").join(`from '${identityUrl}'`);
 const B = await import('data:text/javascript;base64,' + Buffer.from(js, 'utf8').toString('base64'));
 const svc = B.default;
 
@@ -173,4 +175,32 @@ test('сервис: запрос только активных опублико�
   assert.deepEqual(q.filters, { isActive: { $eq: true } });
   assert.deepEqual(q.populate, { oficial: { fields: ['dateBirth'] } });
   assert.deepEqual(q.fields, ['name', 'position']);
+});
+
+test('s345: свой день рождения смотрящему не показывается', async () => {
+  const today = TODAY;
+  // чистая функция: исключённые карточки и постоянные даты пропускаются
+  assert.equal(B.buildBirthdays(ROWS, today, false, B.FIXED_DATES, ['b']).items.some((i) => i.name === 'Вика'), false);
+  assert.equal(B.buildBirthdays(ROWS, today, false, B.FIXED_DATES).items.some((i) => i.name === 'Вика'), true);
+  assert.equal(B.buildBirthdays([], '2026-10-04', false, B.FIXED_DATES, ['owner']).items.some((i) => i.docId === 'owner'), false);
+  // сервис: администраторка «Вика» (карточка b) себя не видит, остальные — видят
+  globalThis.strapi = {
+    documents: () => ({
+      async findMany(q) {
+        const rows = ROWS.map((r) => ({ documentId: r.documentId, name: r.name, position: r.position, oficial: { id: 1, dateBirth: r.dateBirth } }));
+        const id = q.filters?.documentId?.$eq;
+        return id ? rows.filter((r) => r.documentId === id) : rows;
+      },
+    }),
+  };
+  const now = new Date('2026-09-27T22:30:00Z');
+  const vika = await svc.list({ session: { role: 'administrator', username: 'Вика', personalDocId: 'b' }, now });
+  assert.equal(vika.items.some((i) => i.name === 'Вика'), false);
+  const other = await svc.list({ session: { role: 'administrator', username: 'Zlata', personalDocId: 'a' }, now });
+  assert.equal(other.items.some((i) => i.name === 'Вика'), true);
+  assert.equal(other.items.some((i) => i.name === 'Zlata'), false);
+  // владелец не видит свою дату (4.10), управляющая — видит
+  const oct = new Date('2026-10-01T10:00:00Z');
+  assert.equal((await svc.list({ session: { role: 'owner', username: 'Dima' }, now: oct })).items.some((i) => i.docId === 'owner'), false);
+  assert.equal((await svc.list({ session: { role: 'manager', username: 'Mariia', personalDocId: 'f' }, now: oct })).items.some((i) => i.docId === 'owner'), true);
 });

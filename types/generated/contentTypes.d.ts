@@ -2324,6 +2324,7 @@ export interface ApiOwnerTaskOwnerTask extends Struct.CollectionTypeSchema {
     priority: Schema.Attribute.Enumeration<['normal', 'urgent']> &
       Schema.Attribute.DefaultTo<'normal'>;
     publishedAt: Schema.Attribute.DateTime;
+    source: Schema.Attribute.String;
     status: Schema.Attribute.Enumeration<
       ['open', 'done', 'accepted', 'cancelled']
     > &

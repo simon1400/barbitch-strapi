@@ -94,6 +94,8 @@ const toAdminTasks = (task: any) => `/ukoly?task=${encodeURIComponent(task.docum
 /** s262: кому из администраторов — конкретной (по карточке) или всем (общая задача). */
 const adminTarget = (task: any) => (task?.personal?.documentId ? 'admin' : 'admins');
 const tagOf = (task: any) => `task-${task.documentId}`;
+/** s345: системная задача (поставил сервер — напр. бумажный ваучер к печати). */
+const isAutoTask = (task: any) => !!String(task?.source ?? '').trim();
 
 /**
  * Кому и что отправить по событию поручения. `kind` — `created` или действие (`done`, `reopen`, …),
@@ -113,8 +115,9 @@ export const taskPushFor = (task: any, { kind, role, text = '', by = '' }: { kin
         to: adminTarget(task),
         kind: 'task_admin_created',
         payload: {
-          title:
-            creator === 'owner'
+          title: isAutoTask(task)
+            ? '🎁 Nový úkol'
+            : creator === 'owner'
               ? '📋 Nový úkol od majitele'
               : creator === 'manager'
                 ? '📋 Nový úkol od manažerky'
@@ -129,6 +132,8 @@ export const taskPushFor = (task: any, { kind, role, text = '', by = '' }: { kin
       return { to: adminTarget(task), kind: 'task_admin_reopened', payload: { title: '↩️ Úkol vrácen do práce', body: taskBody(task, text), url: toAdminTasks(task), tag: tagOf(task) } };
     }
     if (kind === 'done' && role === 'administrator') {
+      // s345: системная задача закрыта сразу — принимать нечего, владельцу не шлём
+      if (isAutoTask(task)) return null;
       // s265: задача от коллеги — автору (закрыта сразу, принимать нечего); сделала сама — молчим
       if (creator === 'administrator') {
         return sameLogin(by, task.createdByName)

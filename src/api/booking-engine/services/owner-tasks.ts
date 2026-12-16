@@ -42,6 +42,12 @@
  *   • переход `handover` — передать задачу администратора с карточкой другой администраторке:
  *     исполнительнице и руководству (любой такой задаче, в любую сторону), только в работе; статус
  *     не меняется, в ленте — «předáno» (от кого → кому), push получателю и постановщику.
+ *
+ * s345: СИСТЕМНЫЕ задачи (`source` не пуст, напр. `voucher-print:<documentId ваучера>`) — ставит
+ * сервер от имени владельца (`createdByRole: 'owner'`, автор «Systém»): оплачен бумажный ваучер →
+ * задача администраторке по графику смен (voucher-fulfillment.createPrintTask). Закрывается сразу
+ * по «Hotovo» (принимать нечего) и сама — шагом в очереди «Tištěné vouchery» (`closeBySource`).
+ * Повтор с тем же `source` новой задачи не создаёт.
  */
 
 import { pragueDateOf } from './slots-core';
@@ -121,8 +127,14 @@ export const isHolder = (task: any, who: Who | null | undefined): boolean =>
 
 /** s265: задачу можно передать — задача администратора с конкретной карточкой (общие и так у всех). */
 export const canBeHandedOver = (task: any): boolean => assigneeOf(task) === 'administrator' && !!task?.personal?.documentId;
-/** Закрывается сразу по «hotovo»: задача самому себе или задача владельцу (его не проверяют). */
-export const closesOnDone = (task: any): boolean => assigneeOf(task) === 'owner' || assigneeOf(task) === creatorOf(task);
+/** s345: системная задача (поставил сервер, см. `source`). */
+export const SYSTEM_AUTHOR = 'Systém';
+export const isAutoTask = (task: any): boolean => !!String(task?.source ?? '').trim();
+/**
+ * Закрывается сразу по «hotovo»: задача самому себе, задача владельцу (его не проверяют) и
+ * (s345) системная задача — принимать её некому.
+ */
+export const closesOnDone = (task: any): boolean => assigneeOf(task) === 'owner' || assigneeOf(task) === creatorOf(task) || isAutoTask(task);
 
 const ALL_STATUSES = ['open', 'done', 'accepted', 'cancelled'];
 
@@ -387,6 +399,8 @@ export const taskRow = (doc: any, files: any[] = [], today = '', who: Who | null
   createdByRole: creatorOf(doc),
   // s262: общая задача всем администраторкам
   allAdmins: assigneeOf(doc) === 'administrator' && !doc.personal?.documentId,
+  // s345: поставил сервер (бумажный ваучер к печати) — закрывается по «Hotovo» без принятия
+  auto: isAutoTask(doc),
   doneAt: doc.doneAt || null,
   closedAt: doc.closedAt || null,
   closedBy: doc.closedBy || null,
@@ -445,7 +459,7 @@ export const reportTaskActions = (prev: any[], next: any[]) => {
   return out;
 };
 
-const FIELDS = ['title', 'description', 'dueDate', 'priority', 'status', 'assignee', 'createdByRole', 'createdByName', 'createdByAccountId', 'doneAt', 'closedAt', 'closedBy', 'events', 'version', 'createdAt', 'updatedAt'];
+const FIELDS = ['title', 'description', 'dueDate', 'priority', 'status', 'assignee', 'createdByRole', 'createdByName', 'createdByAccountId', 'doneAt', 'closedAt', 'closedBy', 'events', 'version', 'source', 'createdAt', 'updatedAt'];
 const FILE_FIELDS = ['taskDocId', 'fileName', 'mime', 'size', 'uploadedBy', 'uploadedRole', 'createdAt'];
 const notFound = () => new TaskError(404, 'task_not_found', 'Úkol nenalezen');
 const fileNotFound = () => new TaskError(404, 'file_not_found', 'Příloha nenalezena');
@@ -776,6 +790,89 @@ export default {
   async _setPersonal(saved: any, personalDocId: string) {
     await strapi.documents(TASK_UID).update({ documentId: saved.documentId, data: { personal: personalDocId } });
     return strapi.documents(TASK_UID).findOne({ documentId: saved.documentId, fields: FIELDS, populate: { personal: { fields: ['name'] } } });
+  },
+
+  /**
+   * s345: системная задача администраторке (без сессии) — ставит сервер от имени владельца.
+   * Уже есть задача с этим `source` — новая не создаётся (повторный вызов). `personal` — карточка
+   * администраторки или null = всем. Push — как у задачи владельца администраторке.
+   */
+  async createSystem({
+    source,
+    title,
+    description = '',
+    dueDate = null,
+    priority = 'normal',
+    personal = null,
+    now = new Date(),
+  }: {
+    source: string;
+    title: string;
+    description?: string;
+    dueDate?: string | null;
+    priority?: 'normal' | 'urgent';
+    personal?: string | null;
+    now?: Date;
+  }) {
+    const src = String(source ?? '').trim().slice(0, 200);
+    if (!src) throw new TaskError(400, 'bad_source', 'Chybí zdroj úkolu');
+    const exists = await strapi.documents(TASK_UID).findFirst({ filters: { source: { $eq: src } }, fields: ['status'] });
+    if (exists) return { task: exists, created: false };
+    const at = now.toISOString();
+    const created = await strapi.documents(TASK_UID).create({
+      data: {
+        title: cut(title, MAX_TITLE),
+        description: cut(description, MAX_DESCRIPTION),
+        dueDate: isValidYmd(dueDate) ? dueDate : null,
+        priority: priority === 'urgent' ? 'urgent' : 'normal',
+        personal: personal || null,
+        assignee: 'administrator',
+        createdByRole: 'owner',
+        status: 'open',
+        createdByName: SYSTEM_AUTHOR,
+        createdByAccountId: null,
+        events: [{ at, kind: 'created', by: SYSTEM_AUTHOR, role: 'owner', text: '' }],
+        version: 1,
+        source: src,
+      },
+    });
+    const doc = await strapi.documents(TASK_UID).findOne({ documentId: created.documentId, fields: FIELDS, populate: { personal: { fields: ['name'] } } });
+    const head = personal ? `Automatický úkol pro administrátorku ${doc?.personal?.name || ''}`.trim() : 'Automatický úkol pro všechny administrátorky';
+    this._log('task_create', { username: SYSTEM_AUTHOR }, doc, `${head}: ${cut(doc.title, 120)}${doc.dueDate ? ` · do ${fmtDay(doc.dueDate)}` : ''}`);
+    this._notify(doc, { kind: 'created', role: 'owner', by: SYSTEM_AUTHOR });
+    return { task: doc, created: true };
+  },
+
+  /**
+   * s345: закрыть системные задачи с этим `source`, ещё не закрытые: `done` → «převzato»
+   * (сделано там, откуда задача, — напр. ваучер отмечен в очереди), `cancel` → «zrušeno».
+   * Без push (закрыл сам человек своим шагом). Сбой одной задачи не мешает остальным.
+   */
+  async closeBySource(source: string, { action, by, role, text = '', now = new Date() }: { action: 'done' | 'cancel'; by: string; role: string; text?: string; now?: Date }) {
+    const src = String(source ?? '').trim();
+    if (!src) return { closed: 0 };
+    const rows = await strapi.documents(TASK_UID).findMany({
+      filters: { source: { $eq: src }, status: { $in: ['open', 'done'] } },
+      fields: FIELDS,
+      populate: { personal: { fields: ['name'] } },
+      limit: 5,
+    });
+    let closed = 0;
+    for (const existing of rows) {
+      const at = now.toISOString();
+      const events = Array.isArray(existing.events) ? existing.events : [];
+      const event = { at, kind: action, by: by || SYSTEM_AUTHOR, role: SIDES.includes(role as any) ? role : 'owner', text: cut(text, MAX_EVENT_TEXT) };
+      const data: any = { events: [...events, event].slice(-MAX_EVENTS), status: action === 'cancel' ? 'cancelled' : 'accepted', closedAt: at, closedBy: event.by };
+      if (action === 'done' && !existing.doneAt) data.doneAt = at;
+      try {
+        const saved = await this._write(existing, data, now);
+        this._log(`task_${action}`, { username: event.by }, saved, `${action === 'cancel' ? 'Úkol zrušen' : 'Úkol hotov'}: ${cut(saved.title, 120)}${text ? ` · ${cut(text, 120)}` : ''}`);
+        closed += 1;
+      } catch (e) {
+        strapi.log.error(`owner-tasks: closeBySource ${src} ${existing.documentId} failed: ${e?.message || e}`);
+      }
+    }
+    return { closed };
   },
 
   /**
