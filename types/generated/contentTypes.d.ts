@@ -1010,6 +1010,8 @@ export interface ApiBookingBooking extends Struct.CollectionTypeSchema {
     attribution: Schema.Attribute.JSON;
     bsChannel: Schema.Attribute.String;
     bsGroup: Schema.Attribute.String;
+    cancelledAt: Schema.Attribute.DateTime;
+    cancelledBy: Schema.Attribute.String;
     cancelToken: Schema.Attribute.String;
     client: Schema.Attribute.Relation<'manyToOne', 'api::client.client'>;
     clientNameRaw: Schema.Attribute.String;

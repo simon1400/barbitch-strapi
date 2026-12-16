@@ -451,7 +451,7 @@ export default {
   async cancelBooking(session, bookingDocId, reason) {
     this.assertEnabled();
     const booking = await this.resolveOwnBooking(session, bookingDocId);
-    return strapi.service('api::booking-engine.booking-engine').cancelBookingCore(booking, reason);
+    return strapi.service('api::booking-engine.booking-engine').cancelBookingCore(booking, reason, 'cabinet');
   },
 
   async bookingAvailability(session, bookingDocId, fromDate, toDate) {

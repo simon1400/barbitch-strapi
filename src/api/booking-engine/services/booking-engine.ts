@@ -1302,6 +1302,14 @@ export default {
         throw new EngineError(400, 'bad_status', 'Nepřípustný stav');
       }
       upd.status = patch.status;
+      // когда и кто отменил (s345): отмена — отметка, вернули из «Zrušeno» — отметка снимается
+      if (patch.status === 'cancelled' && booking.status !== 'cancelled') {
+        upd.cancelled_at = new Date();
+        upd.cancelled_by = session?.username || '';
+      } else if (patch.status !== 'cancelled' && booking.status === 'cancelled') {
+        upd.cancelled_at = null;
+        upd.cancelled_by = null;
+      }
       // «arrived» (клиент dorazil) синхронизируем со статусом, если явно не задан в patch:
       // checkedOut → точно пришёл; active/cancelled/noshow → сбрасываем (при обнове снова
       // покажется «Dorazila», отменённый/неявившийся не «пришёл»).
@@ -2420,7 +2428,7 @@ export default {
 
   async postCancel(token, reason) {
     const booking = await this.bookingByCancelToken(token);
-    return this.cancelBookingCore(booking, reason);
+    return this.cancelBookingCore(booking, reason, 'link');
   },
 
   // Ядро отмены клиентом: принимает уже-зарезолвленный booking-документ.
@@ -2430,14 +2438,19 @@ export default {
   // reason — необязательная причина отмены от клиента (страница /rezervace/{token}
   // и кабинет): дописывается к comment брони (видно в drawer календаря — карточка
   // «Poznámka», у мастера — статичный блок) + уходит в Telegram салону. Обрез 500 симв.
-  async cancelBookingCore(booking, reason) {
+  // via (s345) — откуда отменила: 'link' (страница из письма) или 'cabinet' — в `cancelledBy`.
+  async cancelBookingCore(booking, reason, via: 'link' | 'cabinet' = 'link') {
     const info = this.cancelInfo(booking);
     if (booking.status !== 'active') throw new EngineError(409, 'not_active', 'Rezervace už není aktivní');
     if (!info.cancellable) {
       throw new EngineError(409, 'too_late', `Rezervaci lze zrušit nejpozději ${CANCEL_MIN_HOURS} h předem`);
     }
     const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
-    const data: { status: string; comment?: string } = { status: 'cancelled' };
+    const data: { status: string; comment?: string; cancelledAt: Date; cancelledBy: string } = {
+      status: 'cancelled',
+      cancelledAt: new Date(),
+      cancelledBy: via === 'cabinet' ? 'klientka — kabinet' : 'klientka — odkaz z e-mailu',
+    };
     if (cleanReason) {
       const line = `Důvod zrušení (klient): ${cleanReason}`;
       data.comment = booking.comment ? `${booking.comment}\n${line}` : line;
@@ -2705,6 +2718,30 @@ export default {
     });
   },
 
+  // Когда и кто отменил (s345). Отмены до s345 отметки не имеют: отмену администратором
+  // восстанавливаем из журнала календаря (последняя запись «Zrušeno»); отмены клиенткой
+  // тогда нигде не записывались — остаются без времени. Сбой журнала — брони как есть.
+  async _withCancelInfo(list) {
+    const ids = list.filter((b) => b.status === 'cancelled' && !b.cancelledAt && b.documentId).map((b) => b.documentId);
+    if (!ids.length) return list;
+    try {
+      const logs = await strapi.db.query('api::calendar-log.calendar-log').findMany({
+        where: { entityType: 'booking', action: 'booking_status', entityDocId: { $in: ids }, summary: { $startsWith: 'Zrušeno' } },
+        select: ['entityDocId', 'actorName', 'createdAt'],
+        orderBy: { createdAt: 'asc' },
+        limit: ids.length * 5,
+      });
+      const last = new Map(logs.map((l) => [l.entityDocId, l]));
+      return list.map((b) => {
+        const l = !b.cancelledAt && b.status === 'cancelled' ? last.get(b.documentId) : null;
+        return l ? { ...b, cancelledAt: l.createdAt, cancelledBy: l.actorName || null } : b;
+      });
+    } catch (e) {
+      strapi.log.error(`calendar cancel info failed: ${e.message}`);
+      return list;
+    }
+  },
+
   // Урезание брони под роль. Мастер видит расписание всего салона, но:
   //   контакты клиента — не приходят вообще (интерфейс их мастеру и не рисует);
   //   заметка о клиентке (`clientNote`, s267) — только у своих броней;
@@ -2740,7 +2777,7 @@ export default {
       pagination: { pageSize: 200 },
     });
     // заметка о клиентке (s267) → `clientNote`, сырое `client.notes` не отдаём
-    const list = (Array.isArray(rows) ? rows : []).map(withBookingClientNote);
+    const list = await this._withCancelInfo((Array.isArray(rows) ? rows : []).map(withBookingClientNote));
     const withKc = await this._withPricingExtras(list);
     if (!session || session.role !== 'master') return withKc;
     const ownNoonaId = await this._ownNoonaIdForSession(session);
@@ -2768,7 +2805,7 @@ export default {
       pagination: { pageSize: 300 },
     });
     // неделя мастера — только его брони, поэтому `clientNote` остаётся у всех
-    const list = (Array.isArray(rows) ? rows : []).map(withBookingClientNote);
+    const list = await this._withCancelInfo((Array.isArray(rows) ? rows : []).map(withBookingClientNote));
     const withKc = await this._withPricingExtras(list);
     if (session?.role !== 'master') return withKc;
     return withKc.map((b) => ({

@@ -44,7 +44,12 @@
     "status": {
       "type": "enumeration",
       "default": "active",
-      "enum": ["active", "checkedOut", "cancelled", "noshow"]
+      "enum": [
+        "active",
+        "checkedOut",
+        "cancelled",
+        "noshow"
+      ]
     },
     "noonaStatus": {
       "type": "string"
@@ -137,6 +142,12 @@
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::booking.booking"
+    },
+    "cancelledAt": {
+      "type": "datetime"
+    },
+    "cancelledBy": {
+      "type": "string"
     }
   }
 }
