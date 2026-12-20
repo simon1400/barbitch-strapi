@@ -189,15 +189,22 @@ const isAd = (c: ChannelKey) => c === 'google_ads' || c === 'meta_ads';
 /** Первое касание брони (нет first — last), как в отчёте «Источники броней» с touch=first. */
 const firstTouch = (a: Attribution | null | undefined): Touch | undefined => a?.first || a?.last;
 
-/** Рекламная кампания брони или покупки ваучера; null — не реклама. */
+/** Последнее касание (нет last — first), как в «Источниках броней» с touch=last. */
+const lastTouch = (a: Attribution | null | undefined): Touch | undefined => a?.last || a?.first;
+
+/**
+ * Рекламная кампания брони или покупки ваучера; null — не реклама.
+ * По умолчанию по первому заходу (окупаемость), `touch: 'last'` — по последнему (s351, ваучеры).
+ */
 export const adCampaign = (
   origin: string,
   attribution: Attribution | null | undefined,
-  googleNames: Map<string, string> = new Map()
+  googleNames: Map<string, string> = new Map(),
+  touch: 'first' | 'last' = 'first'
 ): { key: string; platform: Platform; name: string } | null => {
-  const channel = bookingChannel(origin, attribution, 'first');
+  const channel = bookingChannel(origin, attribution, touch);
   if (!isAd(channel)) return null;
-  const t = firstTouch(attribution);
+  const t = touch === 'first' ? firstTouch(attribution) : lastTouch(attribution);
   if (channel === 'google_ads') {
     const id = t?.gad_campaignid && cabinetId(t.gad_campaignid);
     if (id) return { key: `google:${id}`, platform: 'google', name: KNOWN_GOOGLE[id] || `Google kampaň #${id}` };
@@ -450,7 +457,16 @@ export const computePeriod = ({ from, to, bookings, spend, vouchers, ctx }: Peri
   }
 
   // 4) покупки ваучеров на сайте — отдельно, в окупаемость не входят (визит по ваучеру даст свою бронь)
-  const voucherChannels = new Map<string, { label: string; count: number; sum: number }>();
+  // s351: рядом — разбивка по последнему заходу (в окупаемость кампаний идёт только первый)
+  type VoucherChannel = { label: string; count: number; sum: number };
+  const voucherChannels = new Map<string, VoucherChannel>();
+  const voucherChannelsLast = new Map<string, VoucherChannel>();
+  const addVoucher = (map: Map<string, VoucherChannel>, label: string, price: number) => {
+    const x = map.get(label) || { label, count: 0, sum: 0 };
+    x.count += 1;
+    x.sum += price;
+    map.set(label, x);
+  };
   for (const v of vouchers) {
     if (!inPeriod(v.date)) continue;
     const c = adCampaign('site', v.attribution, names);
@@ -459,12 +475,20 @@ export const computePeriod = ({ from, to, bookings, spend, vouchers, ctx }: Peri
       a.vouchers += 1;
       a.vouchersSum += v.price;
     }
-    const label = c ? `Reklama: ${rows.get(c.key)!.name}` : CHANNEL_LABEL[bookingChannel('site', v.attribution, 'first')];
-    const x = voucherChannels.get(label) || { label, count: 0, sum: 0 };
-    x.count += 1;
-    x.sum += v.price;
-    voucherChannels.set(label, x);
+    addVoucher(
+      voucherChannels,
+      c ? `Reklama: ${rows.get(c.key)!.name}` : CHANNEL_LABEL[bookingChannel('site', v.attribution, 'first')],
+      v.price
+    );
+    // имя кампании — как у строки расхода, если она есть; кампания только последнего захода строку не заводит
+    const l = adCampaign('site', v.attribution, names, 'last');
+    addVoucher(
+      voucherChannelsLast,
+      l ? `Reklama: ${rows.get(l.key)?.name || l.name}` : CHANNEL_LABEL[bookingChannel('site', v.attribution, 'last')],
+      v.price
+    );
   }
+  const byCount = (m: Map<string, VoucherChannel>) => [...m.values()].sort((a, b) => b.count - a.count);
 
   const sum = (list: Agg[]) => {
     const t = emptyAgg();
@@ -483,7 +507,8 @@ export const computePeriod = ({ from, to, bookings, spend, vouchers, ctx }: Peri
     ) as Record<Platform, ReturnType<typeof finish>>,
     totals: finish(sum(all.map((r) => r.agg)), settings),
     weeks: [...weeks].map(([w, v]) => ({ week: w, ...v, pno: ratio(v.spend, v.revenue) })),
-    vouchers: [...voucherChannels.values()].sort((a, b) => b.count - a.count),
+    vouchers: byCount(voucherChannels),
+    vouchersLast: byCount(voucherChannelsLast),
   };
 };
 

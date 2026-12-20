@@ -27,6 +27,9 @@ const UID = 'api::scheduled-campaign.scheduled-campaign';
 const CLIENT_UID = 'api::client.client';
 const BOOKING_UID = 'api::booking.booking';
 const LOG_UID = 'api::email-campaign-log.email-campaign-log';
+const PAYMENT_UID = 'api::voucher-payment.voucher-payment';
+const VOUCHER_UID = 'api::voucher.voucher';
+const SALON_SALE_PREFIX = 'Prodáno v salonu'; // commentAdmin ваучера, проданного в салоне (s328)
 
 const HOUR = 3600000;
 const PACK = Math.max(1, Number(process.env.CAMPAIGN_PACK_SIZE) || 200);
@@ -555,6 +558,35 @@ export default {
     return set;
   },
 
+  /**
+   * s351: покупки ваучеров с момента `from` — оплаты на сайте (без тестовых и возвращённых)
+   * и продажи в салоне (у них нет источника, только e-mail покупателя). Сумма = номинал.
+   */
+  async _voucherPurchases(from) {
+    const [payments, salon] = await Promise.all([
+      strapi.db.query(PAYMENT_UID).findMany({
+        where: { paymentStatus: 'paid', paidAt: { $gte: from }, $or: [{ test: false }, { test: { $null: true } }] },
+        select: ['paidAt', 'price', 'email', 'attribution'],
+      }),
+      strapi.db.query(VOUCHER_UID).findMany({
+        where: { publishedAt: { $notNull: true }, createdAt: { $gte: from }, commentAdmin: { $startsWith: SALON_SALE_PREFIX } },
+        select: ['createdAt', 'sum', 'email'],
+      }),
+    ]);
+    const jsonObj = (raw) => {
+      if (!raw || typeof raw === 'object') return raw || null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    };
+    return [
+      ...payments.map((p) => ({ at: ms(p.paidAt), price: Number(p.price) || 0, email: lc(p.email), attribution: jsonObj(p.attribution) })),
+      ...salon.map((v) => ({ at: ms(v.createdAt), price: Number(v.sum) || 0, email: lc(v.email), attribution: null })),
+    ];
+  },
+
   // Список для админки + «записались после письма» (§8a).
   async list(now = new Date()) {
     const rows = await strapi.db.query(UID).findMany({ orderBy: { sendAt: 'asc' } });
@@ -574,6 +606,7 @@ export default {
         bookings.push(...page);
         if (page.length < 1000) break;
       }
+      const purchases = await this._voucherPurchases(from);
       for (const c of started) {
         const t0 = ms(c.sentAt);
         const t1 = t0 + STATS_DAYS * 24 * HOUR;
@@ -617,9 +650,24 @@ export default {
           }
         }
         items.sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
+        // s351: ваучеры — по ссылке (последний заход с меткой кампании) и получательницы за 7 дней
+        const vByLink = { count: 0, sum: 0 };
+        const vAfter = { count: 0, sum: 0 };
+        for (const v of purchases) {
+          if (!(v.at >= t0)) continue;
+          if (v.attribution?.last?.utm_campaign === c.template) {
+            vByLink.count += 1;
+            vByLink.sum += v.price;
+          }
+          if (v.at <= t1 && v.email && sent.has(v.email)) {
+            vAfter.count += 1;
+            vAfter.sum += v.price;
+          }
+        }
         statsById.set(c.id, {
           byLink,
           after7d: { count: after.count, sum: after.sum, clients: after.clients.size },
+          vouchers: { byLink: vByLink, after7d: vAfter },
           items,
           windowClosed: now.getTime() > t1,
         });

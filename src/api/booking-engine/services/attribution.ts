@@ -10,7 +10,7 @@
 // телефону/e-mail. У старых броней флага нет — считаем тут же, по id клиента: нет более
 // ранних неотменённых броней. Строка помечает, откуда взят признак (flag / computed).
 
-import { CHANNEL_LABEL, bookingChannel, campaignOf } from './attribution-core';
+import { CHANNEL_LABEL, bookingChannel, campaignOf, isPaymentReturn } from './attribution-core';
 import { isKorekceBooking } from './korekce-core';
 
 const isDateStr = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -45,7 +45,7 @@ const touchText = (t) => {
   if (t.gad_campaignid) parts.push(`gad ${t.gad_campaignid}`);
   if (t.fbclid) parts.push('fbclid');
   if (t.sznclid) parts.push('sznclid');
-  if (t.referrer) {
+  if (t.referrer && !isPaymentReturn(t)) {
     try {
       parts.push(new URL(t.referrer).hostname.replace(/^www\./, ''));
     } catch {

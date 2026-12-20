@@ -129,9 +129,29 @@ const hostOf = (url?: string): string => {
 
 const low = (v?: string) => (v || '').toLowerCase();
 
+/** Платёжные шлюзы: возврат после оплаты — не заход на сайт (s351). */
+const PAYMENT_HOSTS = ['comgate.cz'];
+export const PAYMENT_RETURN_LANDING = '/darkovy-voucher/dekujeme';
+
+/**
+ * s351: касание = возврат с платёжной страницы (referrer на comgate.cz или вход на «Děkujeme»).
+ * Такие касания до исправления сайта записывались как «последний заход» — в отчётах это
+ * «Přímý vstup», данные в базе не правим.
+ */
+export function isPaymentReturn(t: Touch | undefined | null): boolean {
+  if (!t) return false;
+  const host = hostOf(t.referrer);
+  if (host && PAYMENT_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return true;
+  const landing = low(t.landing);
+  return landing === PAYMENT_RETURN_LANDING || landing.startsWith(`${PAYMENT_RETURN_LANDING}/`);
+}
+
+const hasParams = (t: Touch) => TOUCH_PARAM_KEYS.some((k) => Boolean(t[k]));
+
 /** Канал одного касания. Порядок проверок важен: рекламные клики раньше органики. */
 export function classifyTouch(t: Touch | undefined | null): ChannelKey {
   if (!t) return 'direct';
+  if (isPaymentReturn(t) && !hasParams(t)) return 'direct';
   const src = low(t.utm_source);
   const med = low(t.utm_medium);
   const paid = PAID_MEDIUMS.includes(med);
@@ -157,6 +177,7 @@ export function classifyTouch(t: Touch | undefined | null): ChannelKey {
 /** Подпись кампании внутри канала (для таблицы «по кампаниям»). */
 export function campaignOf(t: Touch | undefined | null): string {
   if (!t) return '';
+  if (isPaymentReturn(t) && !hasParams(t)) return '';
   if (t.utm_campaign) return t.utm_campaign;
   if (t.gad_campaignid) return `Google kampaň #${t.gad_campaignid}`;
   if (t.utm_source) return [t.utm_source, t.utm_medium].filter(Boolean).join(' / ');
