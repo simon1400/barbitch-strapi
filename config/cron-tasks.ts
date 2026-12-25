@@ -366,6 +366,12 @@ export default {
       } catch (e) {
         strapi.log.error(`voucher payments expire cron failed: ${(e as Error).message}`);
       }
+      // s354: Purchase do Meta / Google, které se po zaplacení nepodařilo odeslat
+      try {
+        await strapi.service('api::booking-engine.voucher-ad-events').retry();
+      } catch (e) {
+        strapi.log.error(`voucher ad events cron failed: ${(e as Error).message}`);
+      }
     },
     options: {
       rule: '*/15 * * * *', // každých 15 minut

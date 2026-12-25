@@ -122,6 +122,7 @@ const cfgOrThrow = () => {
 
 const campaignSvc = () => strapi.service('api::campaign.campaign');
 const fulfillmentSvc = () => strapi.service('api::booking-engine.voucher-fulfillment');
+const adEventsSvc = () => strapi.service('api::booking-engine.voucher-ad-events');
 
 // s328: prodej v salonu — requestId → výsledek (1 h). Dvojí kliknutí nebo „Zkusit znovu“
 // po chybě e-mailu nevytvoří druhý voucher, jen dopošle e-mail. Jeden PM2 proces → stačí paměť.
@@ -337,7 +338,7 @@ export default {
     return rest;
   },
 
-  async checkout({ body, ip }) {
+  async checkout({ body, ip, userAgent }) {
     const cfg = cfgOrThrow();
     if (!allowCheckout(String(ip || 'unknown'))) {
       throw new VoucherPaymentError(429, 'too_many', 'Příliš mnoho objednávek, zkuste to prosím později');
@@ -394,6 +395,8 @@ export default {
         test: cfg.test,
         // s338: odkud kupující přišel (stejně jako u rezervací, s200) — „Экономика рекламы“
         attribution: sanitizeAttribution(body?.attribution),
+        // s354: souhlas s cookies + údaje pro Purchase ze serveru (jen se souhlasem, po odeslání se smažou)
+        ...this._adFields({ raw: body?.tracking, ip, userAgent, test: cfg.test }),
         // s340: mohla kupující odmítnout nabídky a odmítla je? (kupující v databázi klientek není)
         marketingNotice: notice ? nextNotice(null, { ...notice, source: 'voucher', at: new Date().toISOString() }) : null,
       },
@@ -486,6 +489,8 @@ export default {
         if (!won) return p;
         strapi.log.info(`voucher-payments: ZAPLACENO ${p.transId} · voucher ${p.idVoucher} · ${chargedOf(p)} Kč`);
         void this._notifyPaid(p, today);
+        // s354: Purchase do Meta a Google; co neprojde, dopošle cron
+        this._sendAdEvents(p.id);
         // s345: tištěný voucher → úkol „Vytisknout a zabalit“ administrátorce ze směny (chyba nic neshodí)
         if (paper) void fulfillmentSvc().createPrintTask(p.voucherDocId);
         await this._sendVoucherMail(p, today);
@@ -498,6 +503,24 @@ export default {
       }
       return strapi.db.query(UID).findOne({ where: { id: p.id } });
     });
+  },
+
+  /** Měření nesmí shodit objednávku: chyba = objednávka bez údajů pro reklamu, jen záznam v logu. */
+  _adFields({ raw, ip, userAgent, test }) {
+    try {
+      const svc = adEventsSvc();
+      return { adConsent: svc.consentOf(raw), adTracking: svc.trackingFor({ raw, ip, userAgent, test }) };
+    } catch (e) {
+      strapi.log.error(`voucher-ad-events: údaje k objednávce — ${e.message}`);
+      return {};
+    }
+  },
+
+  /** Na odeslání se nečeká (Meta / Google mohou viset) a jeho chyba platbu ani e-mail nezastaví. */
+  _sendAdEvents(paymentId: number) {
+    Promise.resolve()
+      .then(() => adEventsSvc().send(paymentId))
+      .catch((e) => strapi.log.error(`voucher-ad-events: platba ${paymentId} — ${e.message}`));
   },
 
   /** E-mail „voucher je aktivní“ s PDF (Next-roude send-confirmation-voucher). Chyba se zapíše, platbu neshodí. */
@@ -581,7 +604,10 @@ export default {
         strapi.log.warn(`voucher-payments: dotaz na stav ${p.transId} selhal — ${e.message}`);
       }
     }
-    return publicStatus(p, maskEmail(p.email));
+    // s354: Purchase posílá server → stránka „Děkujeme“ ji už neposílá
+    const serverPurchase = Boolean(p.adTracking || p.adEvents);
+    // `orderId` = ID události Purchase, stejné v Meta, Googlu i na stránce
+    return { ...publicStatus(p, maskEmail(p.email)), orderId: p.documentId, ...(serverPurchase && { serverPurchase }) };
   },
 
   /** Cron: neuhrazené objednávky po 24 h — poslední dotaz, pak zrušit (i v Comgate). */

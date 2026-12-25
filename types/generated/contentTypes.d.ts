@@ -3781,6 +3781,9 @@ export interface ApiVoucherPaymentVoucherPayment
     draftAndPublish: false;
   };
   attributes: {
+    adConsent: Schema.Attribute.Boolean;
+    adEvents: Schema.Attribute.JSON;
+    adTracking: Schema.Attribute.JSON & Schema.Attribute.Private;
     attribution: Schema.Attribute.JSON;
     buyerName: Schema.Attribute.String;
     cancelledAt: Schema.Attribute.DateTime;

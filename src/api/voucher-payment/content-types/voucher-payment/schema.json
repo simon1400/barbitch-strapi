@@ -110,6 +110,16 @@
     },
     "attribution": {
       "type": "json"
+    },
+    "adConsent": {
+      "type": "boolean"
+    },
+    "adTracking": {
+      "type": "json",
+      "private": true
+    },
+    "adEvents": {
+      "type": "json"
     }
   }
 }

@@ -121,7 +121,7 @@ export default {
   async voucherCheckout(ctx) {
     const ip = clientIp(ctx);
     ctx.set('Cache-Control', 'no-store');
-    await handle(ctx, () => voucherPaymentsSvc().checkout({ body: ctx.request.body, ip }));
+    await handle(ctx, () => voucherPaymentsSvc().checkout({ body: ctx.request.body, ip, userAgent: ctx.request.header['user-agent'] }));
   },
 
   // s275: GET /api/engine/vouchers/checkout/:token — stav platby pro stránku „Děkujeme“

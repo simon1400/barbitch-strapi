@@ -23,8 +23,18 @@ export interface DmConfig {
   validateOnly: boolean;
 }
 
-/** Конфиг из env; null — не настроено (тогда прогон тихо пропускается). */
+/**
+ * Боевой сайт? Вне него (localhost, стенды, копии) в Google и Meta не уходит ничего, даже если
+ * ключи в env есть (s355): нужны NODE_ENV=production и адрес сайта barbitch.cz.
+ */
+export function isLiveSite(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.NODE_ENV !== 'production') return false;
+  return /^https:\/\/(www\.)?barbitch\.cz\/?$/.test(env.PUBLIC_SITE_URL || 'https://barbitch.cz');
+}
+
+/** Конфиг из env; null — не настроено или не боевой сайт (тогда прогон тихо пропускается). */
 export function dmConfig(env: Record<string, string | undefined> = process.env): DmConfig | null {
+  if (!isLiveSite(env)) return null;
   const clientId = env.GOOGLE_DM_CLIENT_ID;
   const clientSecret = env.GOOGLE_DM_CLIENT_SECRET;
   const refreshToken = env.GOOGLE_DM_REFRESH_TOKEN;

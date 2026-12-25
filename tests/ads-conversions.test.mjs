@@ -131,6 +131,7 @@ test('повторная отправка', () => {
 // ── сервис на заглушке ──
 
 const ENV = {
+  NODE_ENV: 'production',
   GOOGLE_DM_CLIENT_ID: 'cid',
   GOOGLE_DM_CLIENT_SECRET: 'sec',
   GOOGLE_DM_REFRESH_TOKEN: 'rt',
