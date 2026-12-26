@@ -125,3 +125,41 @@ test('ruční rozesílka: odmítnutí v kabinetu se přeskočí, nikdy neptaná 
   assert.deepEqual(sent, ['visited@x.cz', 'cabon@x.cz']);
   assert.equal(out.skipped.optOut, 2);
 });
+
+test('ensureSeed: naplánovaný silvestr se zruší, vznikne jen pf-2027; druhý start už nic nemění', async () => {
+  const rows = [
+    { id: 1, documentId: 'sil', template: 'silvestr', campaignStatus: 'planned' },
+    { id: 2, documentId: 'ter', template: 'xmas-termine', campaignStatus: 'sent' },
+  ];
+  const hit = (r, w) =>
+    Object.entries(w).every(([k, v]) => (v && typeof v === 'object' ? v.$in.includes(r[k]) : r[k] === v));
+  const prev = globalThis.strapi;
+  globalThis.strapi = {
+    log: { info() {}, error() {} },
+    db: {
+      query: () => ({
+        findMany: async ({ where }) => rows.filter((r) => hit(r, where)),
+        findOne: async ({ where }) => rows.find((r) => hit(r, where)) || null,
+        count: async ({ where }) => rows.filter((r) => hit(r, where)).length,
+        create: async ({ data }) => rows.push({ id: rows.length + 1, documentId: data.template, ...data }),
+        updateMany: async ({ where, data }) => {
+          const m = rows.filter((r) => hit(r, where));
+          m.forEach((r) => Object.assign(r, data));
+          return { count: m.length };
+        },
+      }),
+    },
+  };
+  try {
+    const now = new Date('2026-12-26T14:00:00Z');
+    await scheduled.ensureSeed(now);
+    await scheduled.ensureSeed(now);
+  } finally {
+    globalThis.strapi = prev;
+  }
+  assert.deepEqual(rows.map((r) => [r.template, r.campaignStatus]), [
+    ['silvestr', 'cancelled'], ['xmas-termine', 'sent'], ['pf-2027', 'planned'],
+  ]);
+  assert.equal(rows[2].segment, 'all');
+  assert.equal(rows[2].sendAt, '2026-12-27T09:00:00.000Z');
+});

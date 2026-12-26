@@ -35,6 +35,7 @@ export const TEMPLATES = new Set([
   'xmas-termine',
   'xmas-voucher',
   'silvestr',
+  'pf-2027',
 ]);
 
 const MAX_RECIPIENTS = 1000;

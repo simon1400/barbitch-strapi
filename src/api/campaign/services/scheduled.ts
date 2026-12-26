@@ -63,14 +63,18 @@ const SEED = [
     sendAt: '2026-12-15T09:00:00.000Z',
   },
   {
-    name: 'Silvestr',
-    template: 'silvestr',
-    subject: 'Silvestr se blíží. Máš nehty?',
-    preheader: 'Volné termíny do 31. 12. a otevřený kalendář na leden.',
+    name: 'Díky za rok 2026 (PF 2027)',
+    template: 'pf-2027',
+    subject: 'Díky za rok 2026! Volné termíny máme ještě letos',
+    preheader: 'Otevřeno do 31. 12. A odměny z Bitchcard platí jen do konce roku.',
     segment: 'all',
     sendAt: '2026-12-27T09:00:00.000Z',
   },
 ];
+
+// Снятые письма: planned-запись при старте отменяется (как кнопкой «Zrušit»).
+// silvestr заменён письмом pf-2027 — оба стояли на 27.12 10:00 (решение владельца 26.12).
+const WITHDRAWN = ['silvestr'];
 
 const SEGMENT_LABEL = {
   all: 'klientky, které u nás byly nebo mají rezervaci',
@@ -141,6 +145,14 @@ const publicView = (c) => {
 
 export default {
   async ensureSeed(now = new Date()) {
+    // сначала отмена: если создание новой записи упадёт, старое письмо всё равно не уйдёт
+    const withdrawn = await strapi.db.query(UID).findMany({
+      where: { template: { $in: WITHDRAWN }, campaignStatus: 'planned' },
+    });
+    for (const c of withdrawn) {
+      const r = await this.cancel(c.documentId);
+      strapi.log.info(`scheduled-campaign: ${c.template} withdrawn (${r.ok ? 'cancelled' : r.code})`);
+    }
     for (const s of SEED) {
       if (!TEMPLATES.has(s.template)) continue;
       if (ms(s.sendAt) - now.getTime() < HOUR) continue;
