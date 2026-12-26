@@ -19,6 +19,7 @@ import {
 // модуль на загрузке ничего не делает, кроме чтения env — цикла импорта нет
 import { reviewUrl } from '../../review-request/services/review-request';
 import { withoutInternal } from './booking-kind';
+import { stampKcFor } from '../../../utils/loyalty-rules';
 import { refusedInCabinet, unsubscribeLinks } from '../../../utils/unsubscribe-token';
 
 const BOOKING_UID = 'api::booking.booking';
@@ -97,6 +98,7 @@ const dayRelation = (iso: string): 'today' | 'tomorrow' | 'later' => {
 export interface BookingNotifyView {
   bookingId: string;
   dateLabel: string; // «neděle 12. 7. 2026»
+  cardYear: number; // karetní rok bitchcard = rok NÁVŠTĚVY (cena nálepky v e-mailu)
   dateShort: string; // «ne 12. 7.» (для Telegram)
   time: string; // «14:00»
   startsAt: string;
@@ -177,6 +179,7 @@ const viewFromBookingDoc = (booking): BookingNotifyView => {
   const serviceTitles = services.map((s) => s?.title).filter(Boolean);
   return {
     bookingId: booking.documentId,
+    cardYear: Number(String(booking.date || '').slice(0, 4)),
     dateLabel: booking.startsAt ? czDateLabel(booking.startsAt) : String(booking.date),
     dateShort: booking.startsAt ? czDateShort(booking.startsAt) : String(booking.date),
     time: booking.startsAt
@@ -425,7 +428,8 @@ const manageCta = (v: BookingNotifyView) =>
 
 // CTA věrnostního programu bitchcard (К4) — блок в письме-подтверждении.
 // Только при включённой программе (LOYALTY_ENABLED); без env писем это не касается.
-const loyaltyCtaHtml = () =>
+// Cena nálepky podle roku návštěvy: rezervace na leden 2027 udělaná v prosinci už píše 2 000 Kč.
+const loyaltyCtaHtml = (cardYear: number) =>
   process.env.LOYALTY_ENABLED === 'true'
     ? `<tr>
       <td class="px" style="padding:18px 24px 4px 24px;">
@@ -436,7 +440,7 @@ const loyaltyCtaHtml = () =>
                 ✦ Sbírejte nálepky bitchcard ✦
               </div>
               <div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:19px;color:#e6e6e6;margin:0 0 10px 0;">
-                Za každých utracených 1&nbsp;000&nbsp;Kč nálepka — odměny až sleva 50&nbsp;%.
+                Za každých utracených ${stampKcFor(cardYear) / 1000}&nbsp;000&nbsp;Kč nálepka — odměny až sleva 50&nbsp;%.
                 Sledujte svou kartu v klientském kabinetu.
               </div>
               <a href="${SITE_URL}/cabinet" style="display:inline-block;color:#e71e6e;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;text-decoration:none;">
@@ -563,7 +567,7 @@ export default {
       intro: `${esc(v.clientName || 'Dobrý den')}, těšíme se na vás v ${esc(SALON_NAME)}! Detaily vaší návštěvy najdete níže, pozvánku do kalendáře přikládáme.`,
       rows: bookingRows(v),
       note: `${cancelNote(v)}${marketingLine(v.unsubscribeUrl)}`,
-      secondaryHtml: loyaltyCtaHtml(),
+      secondaryHtml: loyaltyCtaHtml(v.cardYear),
       ...manageCta(v),
     });
     const ics = buildIcs(v);

@@ -5,7 +5,7 @@
     "singularName": "reward",
     "pluralName": "rewards",
     "displayName": "Лояльность — награды (трек bitchcard)",
-    "description": "Ступени трека bitchcard: порог Kč → скидка/фикс. Сид 2026: 3000→20%, 5000→400 Kč, 8000→50%"
+    "description": "Ступени трека bitchcard: порог → скидка/фикс. thresholdKc = наклейки × 1000 (3000 = 3 наклейки) и с 2027 НЕ меняется: реальный порог года считает utils/loyalty-rules.ts (с 1.1.2027 наклейка за 2 000 Kč)"
   },
   "options": {
     "draftAndPublish": false

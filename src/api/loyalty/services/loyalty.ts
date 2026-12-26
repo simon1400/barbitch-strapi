@@ -5,7 +5,8 @@
  * года, expire-проход.
  *
  * Решения владельца (2026-07-18):
- *   (а) точная копилка — баланс года = Σ delta по cardYear, наклейки = floor/1000;
+ *   (а) точная копилка — баланс года = Σ delta по cardYear, наклейки = floor/цена наклейки
+ *       (1 000 Kč до конца 2026, с 1.1.2027 — 2 000 Kč; utils/loyalty-rules.ts);
  *   (б) карточный год = календарный, награды сгорают 31.12 (expiresAt);
  *   (в) старт = бэкфил из истории checkedOut за карточный год, цифра = истина;
  *   (г) скидки 20%/50% — на весь чек визита;
@@ -23,6 +24,7 @@ import crypto from 'crypto';
 
 import { pragueDateOf } from '../../booking-engine/services/slots-core';
 import { withoutInternal } from '../../booking-engine/services/booking-kind';
+import { stampKcFor, thresholdFor } from '../../../utils/loyalty-rules';
 
 const BOOKING_UID = 'api::booking.booking';
 const TX_UID = 'api::loyalty-transaction.loyalty-transaction';
@@ -90,7 +92,8 @@ export default {
     return SIGNUP_BONUS_KC;
   },
 
-  // ── сид трека bitchcard 2026 ──
+  // ── сид трека bitchcard ──
+  // thresholdKc — порог в основе 1 000 Kč за наклейку; порог года считает thresholdFor().
   // Только на ПУСТОЙ таблице наград. Раньше сид был идемпотентен по thresholdKc и
   // зовётся каждым кроном → удалённая в панели ступень назавтра появлялась снова
   // (так мог возвращаться «Dárkový voucher 1000 Kč (od 10 000 Kč)», s234). Ступени,
@@ -267,7 +270,7 @@ export default {
         fields: ['status'],
         limit: 5,
       });
-      if (balance >= Number(reward.thresholdKc)) {
+      if (balance >= thresholdFor(reward.thresholdKc, cardYear)) {
         if (existing.length > 0) continue; // награда любого статуса уже есть
         await strapi.documents(REDEMPTION_UID).create({
           data: {
@@ -302,7 +305,7 @@ export default {
     // нет), а used считается существующей и в кабинете показывается «✓ Uplatněno»
     // (та же механика, что разовый каскад s139 от 2026-07-22).
     const track = rewards;
-    const reachedTiers = track.filter((r) => balance >= Number(r.thresholdKc));
+    const reachedTiers = track.filter((r) => balance >= thresholdFor(r.thresholdKc, cardYear));
     let cascaded = 0;
     if (reachedTiers.length > 0) {
       const maxTier = Math.max(...reachedTiers.map((r) => Number(r.thresholdKc)));
@@ -381,7 +384,7 @@ export default {
     // применения (баланс мог упасть ниже порога после выдачи награды: ручная
     // −Kč корректировка / пере-бэкфил). Единый барьер для кабинета/админа/кода.
     const balanceNow = await this.balanceOf(clientDocId, Number(redemption.cardYear));
-    if (balanceNow < Number(redemption.reward.thresholdKc)) {
+    if (balanceNow < thresholdFor(redemption.reward.thresholdKc, Number(redemption.cardYear))) {
       throw new LoyaltyError(
         409,
         'reward_not_earned',
@@ -579,7 +582,7 @@ export default {
         discountKc: r.discountKc != null ? Number(r.discountKc) : null,
         reward: {
           title: r.reward.title,
-          thresholdKc: Number(r.reward.thresholdKc),
+          thresholdKc: thresholdFor(r.reward.thresholdKc, Number(r.cardYear)),
           discountType: r.reward.discountType,
           discountValue: Number(r.reward.discountValue),
         },
@@ -602,15 +605,16 @@ export default {
       }),
     ]);
     const next =
-      rewards.find((r) => isTrackReward(r) && Number(r.thresholdKc) > balanceKc) || null;
+      rewards.find((r) => isTrackReward(r) && thresholdFor(r.thresholdKc, cardYear) > balanceKc) || null;
+    const nextKc = next ? thresholdFor(next.thresholdKc, cardYear) : 0;
     return {
       cardYear,
       balanceKc,
       nextReward: next
         ? {
             title: next.title,
-            thresholdKc: Number(next.thresholdKc),
-            remainingKc: Number(next.thresholdKc) - balanceKc,
+            thresholdKc: nextKc,
+            remainingKc: nextKc - balanceKc,
           }
         : null,
     };
@@ -706,10 +710,12 @@ export default {
     return {
       cardYear,
       balanceKc,
-      stamps: Math.floor(balanceKc / 1000),
+      stampKc: stampKcFor(cardYear),
+      stamps: Math.floor(balanceKc / stampKcFor(cardYear)),
       track: trackRewards.map((reward) => {
         const redemption = redemptionByReward.get(reward.documentId) || null;
-        const reached = balanceKc >= Number(reward.thresholdKc);
+        const thresholdKc = thresholdFor(reward.thresholdKc, cardYear);
+        const reached = balanceKc >= thresholdKc;
         // Защита от рассинхрона (баланс упал ниже порога, а recompute ещё не
         // снял награду): available-награду показываем ТОЛЬКО при достигнутом
         // пороге; used/expired — всегда (скидка уже применена / сгорела).
@@ -717,7 +723,7 @@ export default {
           redemption && (redemption.status !== 'available' || reached);
         return {
           title: reward.title,
-          thresholdKc: Number(reward.thresholdKc),
+          thresholdKc,
           discountType: reward.discountType,
           discountValue: Number(reward.discountValue),
           reached,
