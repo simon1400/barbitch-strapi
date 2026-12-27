@@ -130,6 +130,9 @@ test('маржа: закрытый визит — по факту, будущи�
   near(C.bookingMargin({ ...closed, service: { staff: 400, salon: 400, cash: true } }, ctx).margin, 400 - 24);
   const plan = C.bookingMargin(bk({ status: 'active', ratePercent: 45 }), ctx);
   near(plan.margin, 550 - 1000 * 0.8 * (21 / 121) - 30);
+  near(plan.margin + plan.dph + plan.materials, 550, 'доля салона по ставке');
+  const fact = C.bookingMargin(closed, ctx);
+  near(fact.margin + fact.dph + fact.materials, 600, 'доля салона по факту');
   assert.equal(plan.estimated, true);
   // бесплатная коррекция: мастеру заплатили, клиентка — нет
   near(C.bookingMargin(bk({ price: 0, service: { staff: 585, salon: -585, cash: true } }), ctx).margin, -585);

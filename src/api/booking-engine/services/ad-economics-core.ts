@@ -255,19 +255,30 @@ export interface MarginContext {
   avgRate: number;
 }
 
-/** Маржа салона с одной брони, Kč; `estimated` — посчитана по ставке, а не по факту. */
-export const bookingMargin = (b: BookingRow, ctx: MarginContext): { margin: number; estimated: boolean } => {
+export interface BookingMargin {
+  /** остаётся салону: доля салона − dph − materials */
+  margin: number;
+  dph: number;
+  materials: number;
+  /** посчитано по ставке мастера, а не по закрытому визиту */
+  estimated: boolean;
+}
+
+/** Маржа салона с одной брони, Kč, и что из доли салона вычтено (s362). */
+export const bookingMargin = (b: BookingRow, ctx: MarginContext): BookingMargin => {
   const payer = vatAt(ctx.settings, b.date).vatPayer;
   const s = b.status === 'checkedOut' ? b.service : null;
   // пустая запись при ненулевой цене — суммы ещё не внесены, берём оценку
   if (s && (s.staff + s.salon !== 0 || b.price === 0)) {
     const paid = s.staff + s.salon;
     const dph = payer && !s.cash ? paid * DPH_SHARE : 0;
-    return { margin: s.salon - dph - paid * ctx.materials, estimated: false };
+    const materials = paid * ctx.materials;
+    return { margin: s.salon - dph - materials, dph, materials, estimated: false };
   }
   const rate = b.ratePercent != null && b.ratePercent > 0 ? b.ratePercent : ctx.avgRate;
   const dph = payer ? b.price * ctx.cardShare * DPH_SHARE : 0;
-  return { margin: b.price * (1 - rate / 100) - dph - b.price * ctx.materials, estimated: true };
+  const materials = b.price * ctx.materials;
+  return { margin: b.price * (1 - rate / 100) - dph - materials, dph, materials, estimated: true };
 };
 
 // ── отчёт за период ──
@@ -299,6 +310,9 @@ interface Agg {
   /** всё, что записали новые клиентки (первый и повторные визиты, с календарём) */
   newClientsRevenue: number;
   margin: number;
+  /** вычтено из доли салона; доля салона = margin + dph + materials */
+  dph: number;
+  materials: number;
   estimatedRevenue: number;
   vouchers: number;
   vouchersSum: number;
@@ -307,7 +321,7 @@ interface Agg {
 const emptyAgg = (): Agg => ({
   spend: 0, clicks: 0, bookings: 0, done: 0, active: 0, cancelled: 0, noshow: 0, newClients: 0, returned: 0,
   revenueDone: 0, revenueActive: 0, repeatDone: 0, repeatActive: 0, repeatVisits: 0, newClientsRevenue: 0,
-  margin: 0, estimatedRevenue: 0, vouchers: 0, vouchersSum: 0,
+  margin: 0, dph: 0, materials: 0, estimatedRevenue: 0, vouchers: 0, vouchersSum: 0,
 });
 
 const ratio = (a: number, b: number): number | null => (b > 0 ? (a / b) * 100 : null);
@@ -401,6 +415,8 @@ export const computePeriod = ({ from, to, bookings, spend, vouchers, ctx }: Peri
   const money = (a: Agg, b: BookingRow, weekDay: string) => {
     const m = bookingMargin(b, ctx);
     a.margin += m.margin;
+    a.dph += m.dph;
+    a.materials += m.materials;
     if (m.estimated) a.estimatedRevenue += b.price;
     const w = week(weekDay);
     w.margin += m.margin;

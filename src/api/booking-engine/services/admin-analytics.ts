@@ -27,6 +27,8 @@ const HISTORY_COLS = [
   'durationMin',
 ];
 
+import { refusedInCabinet } from '../../../utils/unsubscribe-token';
+
 // Строка `date` берётся из БД через to_char: колонка типа `date`, а node-pg
 // разобрал бы её в JS-Date по локальной зоне процесса — при сервере не в UTC
 // день уехал бы на сутки. Метки времени, наоборот, отдаём как Date → toISOString,
@@ -119,17 +121,36 @@ export default {
   async clients({ withContacts = true } = {}) {
     const knex = strapi.db.connection;
     const cols = withContacts
-      ? ['customer', 'name', 'phone', 'email']
+      ? ['customer', 'name', 'phone', 'email', 'stop']
       : ['customer', 'name'];
 
     const rows = await knex('clients')
-      .select('document_id', 'noona_customer_id', 'name', 'phone', 'email')
+      .select(
+        'document_id', 'noona_customer_id', 'name', 'phone', 'email',
+        'blacklisted', 'reminder_opt_out', 'marketing_consent', 'marketing_consent_at'
+      )
       .orderBy('id', 'asc');
+
+    // s362: кому рассылка всё равно не уйдёт. Правило то же, что в campaign.loadClientFlags:
+    // запрет на любой карточке с этой почтой действует на все.
+    const mail = (r) => String(r.email || '').trim().toLowerCase();
+    const stopOf = (r) =>
+      r.blacklisted
+        ? 'blacklist'
+        : r.reminder_opt_out ||
+            refusedInCabinet({ marketingConsent: r.marketing_consent, marketingConsentAt: r.marketing_consent_at })
+          ? 'optout'
+          : '';
+    const stopByMail = new Map();
+    for (const r of rows) {
+      const stop = stopOf(r);
+      if (stop && mail(r) && stopByMail.get(mail(r)) !== 'blacklist') stopByMail.set(mail(r), stop);
+    }
 
     const clients = rows.map((r) => {
       const key = r.noona_customer_id || r.document_id;
       return withContacts
-        ? [key, r.name ?? '', r.phone ?? '', r.email ?? '']
+        ? [key, r.name ?? '', r.phone ?? '', r.email ?? '', stopOf(r) || stopByMail.get(mail(r)) || '']
         : [key, r.name ?? ''];
     });
 

@@ -109,7 +109,8 @@ export default {
       `campaign send by ${session?.username || '?'}: ${template} → ${out.successful}/${out.acceptedEmails.length} sent, ` +
       `skipped ${JSON.stringify(out.skipped)} (source ${source})`
     );
-    const { sentEmails: _s, failedEmails: _f, quotaExceeded: _q, ...rest } = out;
+    // sentEmails нужны админке: в журнал «Psáno» идут только ушедшие письма (s362)
+    const { failedEmails: _f, quotaExceeded: _q, ...rest } = out;
     return rest;
   },
 
