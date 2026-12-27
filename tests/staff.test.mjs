@@ -34,6 +34,7 @@ for (const [from, to] of [
   ["from './slots-core'", `from '${CORE_URL}'`],
   ["from '../../../utils/staff-identity'", `from '${dataUrl(toJs('src/utils/staff-identity.ts'))}'`],
   ["from '../../../utils/works-as-master'", `from '${dataUrl(toJs('src/utils/works-as-master.ts'))}'`],
+  ["from '../../../utils/online-booking'", `from '${dataUrl(toJs('src/utils/online-booking.ts'))}'`],
   ["from 'crypto'", "from 'node:crypto'"],
   // s237: файлы — общие помощники закрытого хранилища
   ["from '../../../utils/private-files'", `from '${dataUrl(toJs('src/utils/private-files.ts'))}'`],
@@ -407,6 +408,13 @@ test('normalizeBasic / normalizeBooking / normalizePay: границы и лиш
   assert.deepEqual(S.normalizeBooking({ bookingPriority: '5' }, cur).patch, { bookingPriority: 5 });
   assert.throws(() => S.normalizeBooking({ bookingPriority: 1.5 }, cur), (e) => e.code === 'bad_priority');
   assert.throws(() => S.normalizeBooking({ calendarOrder: 1 }, cur), (e) => e.code === 'bad_field');
+  // «Nabízet na webu» (s361): null у старой карточки = показывается
+  assert.deepEqual(S.normalizeBooking({ onlineBooking: true }, cur).changes, []);
+  assert.deepEqual(S.normalizeBooking({ onlineBooking: false }, cur), {
+    patch: { onlineBooking: false },
+    changes: [{ key: 'onlineBooking', from: true, to: false }],
+  });
+  for (const v of ['false', 0, null]) assert.throws(() => S.normalizeBooking({ onlineBooking: v }, cur), (e) => e.code === 'bad_field', String(v));
   assert.deepEqual(S.normalizePay({ ratePercent: 45 }, cur).changes, [{ key: 'ratePercent', from: 40, to: 45 }]);
   for (const v of [101, -1, '40%', 40.5, null]) assert.throws(() => S.normalizePay({ ratePercent: v }, cur), (e) => e.code === 'bad_percent', String(v));
   assert.throws(() => S.normalizePay({ rates: [] }, cur), (e) => e.code === 'bad_field');

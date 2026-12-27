@@ -53,6 +53,7 @@ import {
 } from '../../../utils/private-files';
 import { minToHHMM, pragueDateOf, pragueMinOf } from './slots-core';
 import { WORKS_AS_MASTER_FILTER, canAlsoBeMaster, worksAsMaster } from '../../../utils/works-as-master';
+import { showsOnline } from '../../../utils/online-booking';
 
 const PERSONAL_UID = 'api::personal.personal';
 const ADMIN_UID = 'api::admin-user.admin-user';
@@ -384,12 +385,24 @@ export const normalizeBasic = (data: any, current: any, today: string) => {
   return { patch, changes };
 };
 
-/** Секция «Запись»: приоритет мастера на сайте (порядок колонки — «Pořadí» календаря, услуги — Каталог). */
+/** Секция «Запись»: показ на сайте (s361) и приоритет мастера (порядок колонки — «Pořadí» календаря, услуги — Каталог). */
 export const normalizeBooking = (data: any, current: any) => {
-  onlyKeys(data, ['bookingPriority']);
-  const v = intIn(data.bookingPriority, PRIORITY_MIN, PRIORITY_MAX, 'bad_priority', 'Priorita');
-  const from = current?.bookingPriority ?? 0;
-  return { patch: { bookingPriority: v }, changes: from === v ? [] : [{ key: 'bookingPriority', from, to: v }] };
+  const keys = onlyKeys(data, ['bookingPriority', 'onlineBooking']);
+  const patch: Record<string, any> = {};
+  const changes = [];
+  if (keys.includes('bookingPriority')) {
+    const v = intIn(data.bookingPriority, PRIORITY_MIN, PRIORITY_MAX, 'bad_priority', 'Priorita');
+    const from = current?.bookingPriority ?? 0;
+    patch.bookingPriority = v;
+    if (from !== v) changes.push({ key: 'bookingPriority', from, to: v });
+  }
+  if (keys.includes('onlineBooking')) {
+    if (typeof data.onlineBooking !== 'boolean') throw new StaffError(400, 'bad_field', 'Nabízet na webu — ano nebo ne');
+    const from = showsOnline(current);
+    patch.onlineBooking = data.onlineBooking;
+    if (from !== data.onlineBooking) changes.push({ key: 'onlineBooking', from, to: data.onlineBooking });
+  }
+  return { patch, changes };
 };
 
 const YM_RE = /^(20\d{2})-(0[1-9]|1[0-2])$/;
@@ -900,6 +913,7 @@ const FIELD_CS = {
   hiredAt: 'nástup',
   leftAt: 'odchod',
   bookingPriority: 'priorita',
+  onlineBooking: 'nabízet na webu',
   ratePercent: 'podíl mistra',
   excessThreshold: 'práh',
   dualRole: 'souběh mistr + administrátor',
@@ -910,7 +924,7 @@ const FIELD_CS = {
 };
 const showValue = (key: string, v: any) => {
   if (key === 'dualRole') return v === 'yes' ? 'ano' : 'ne';
-  if (key === 'alsoMaster') return v === true ? 'ano' : 'ne';
+  if (key === 'alsoMaster' || key === 'onlineBooking') return v === true ? 'ano' : 'ne';
   if (v == null || v === '') return '—';
   if (key === 'position') return POSITIONS[v] || v;
   if (key === 'hiredAt' || key === 'leftAt') return fmtDay(v);
@@ -1186,6 +1200,7 @@ const CARD_FIELDS = [
   'excessThreshold',
   'noonaEmployeeId',
   'bookingPriority',
+  'onlineBooking',
   'calendarOrder',
   'hiredAt',
   'leftAt',
@@ -1404,6 +1419,7 @@ export default {
         name: d.name,
         position: d.position,
         alsoMaster: d.alsoMaster === true,
+        onlineBooking: showsOnline(d),
         tier: d.tier || 'senior',
         isActive: d.isActive !== false,
         left: isLeft(d),
@@ -1579,6 +1595,7 @@ export default {
         noonaEmployeeId: doc.noonaEmployeeId || null,
         calendarOrder: doc.calendarOrder ?? 0,
         bookingPriority: doc.bookingPriority ?? 0,
+        onlineBooking: showsOnline(doc),
         servicesCount,
         hasSchedule: scheduled.has(documentId),
       },
@@ -1666,7 +1683,7 @@ export default {
     let result;
     if (section === 'basic') result = normalizeBasic(body?.data, doc, today);
     else if (section === 'booking') {
-      if (!worksAsMaster(doc)) throw new StaffError(409, 'not_master', 'Priorita rezervací — jen u masterů');
+      if (!worksAsMaster(doc)) throw new StaffError(409, 'not_master', 'Nastavení rezervací — jen u masterů');
       result = normalizeBooking(body?.data, doc);
     } else result = normalizePay(body?.data, doc);
     if (!result.changes.length) return { ...(await this.card({ session, id: documentId, now })), unchanged: true };

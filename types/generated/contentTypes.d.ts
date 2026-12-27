@@ -2544,6 +2544,13 @@ export interface ApiPersonalPersonal extends Struct.CollectionTypeSchema {
           localized: false;
         };
       }>;
+    onlineBooking: Schema.Attribute.Boolean &
+      Schema.Attribute.SetPluginOptions<{
+        i18n: {
+          localized: false;
+        };
+      }> &
+      Schema.Attribute.DefaultTo<true>;
     payroll: Schema.Attribute.Relation<'oneToMany', 'api::payroll.payroll'>;
     penalties: Schema.Attribute.Relation<'oneToMany', 'api::penalty.penalty'>;
     photo: Schema.Attribute.Media<'images'> &

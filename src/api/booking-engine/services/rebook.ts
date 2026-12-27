@@ -23,6 +23,7 @@ import { BUCKETS, classifyTitle, isExcludedOfferService, windowAfter } from './u
 import { EngineError } from './booking-engine';
 import { withoutInternal } from './booking-kind';
 import { WORKS_AS_MASTER_FILTER } from '../../../utils/works-as-master';
+import { showsOnline } from '../../../utils/online-booking';
 
 const BOOKING_UID = 'api::booking.booking';
 const SALON_SERVICE_UID = 'api::salon-service.salon-service';
@@ -191,11 +192,12 @@ export default {
     const personals = await strapi.documents(PERSONAL_UID).findMany({
       status: 'published',
       filters: { isActive: true, ...WORKS_AS_MASTER_FILTER }, // управляющая (s213) — только с alsoMaster (s249)
-      fields: ['name', 'tier', 'noonaEmployeeId'],
+      fields: ['name', 'tier', 'noonaEmployeeId', 'onlineBooking'],
       populate: { photo: true, services: { fields: ['title'] } },
       limit: 100,
     });
     const masters = personals
+      .filter(showsOnline) // снятых с сайта (s361) не предлагаем
       .map((p) => ({
         documentId: p.documentId,
         name: p.name,
@@ -303,7 +305,7 @@ export default {
       throw new EngineError(409, 'rebook_unavailable', 'K této mistrové už dnes rezervaci máte');
     }
     const assigned = await engine().listEmployeesForService(svc.documentId);
-    const emp = assigned.find((p) => p.documentId === employeeDocId);
+    const emp = assigned.find((p) => p.documentId === employeeDocId && showsOnline(p));
     if (!emp) throw new EngineError(400, 'employee_service_mismatch', 'Mistrová tuto službu nedělá');
 
     // окно всё ещё свободно и услуга влезает до следующего клиента мастера

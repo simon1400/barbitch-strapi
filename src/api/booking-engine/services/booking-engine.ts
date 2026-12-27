@@ -45,6 +45,7 @@ import {
   internalServiceTitles,
 } from './internal-payroll';
 import { WORKS_AS_MASTER_FILTER } from '../../../utils/works-as-master';
+import { showsOnline } from '../../../utils/online-booking';
 
 const SALON_SERVICE_UID = 'api::salon-service.salon-service';
 const SLOT_HOLD_UID = 'api::slot-hold.slot-hold';
@@ -55,6 +56,7 @@ const SALON_HOUR_UID = 'api::salon-hour.salon-hour';
 const TIME_BLOCK_UID = 'api::time-block.time-block';
 
 const MAX_RANGE_DAYS = 120; // потолок окна availability за один запрос (сайт просит ~3,5 месяца, как в Noona-флоу)
+const NEAREST_DAYS = 60; // окно «nejbližší termín» в списке мастеров — не шире календаря сайта
 const PG_EXCLUSION_VIOLATION = '23P01';
 
 // Имя join-таблицы и её колонок берём из МЕТАДАННЫХ Strapi, а не хардкодом:
@@ -315,21 +317,52 @@ export default {
     const all = await strapi.documents(PERSONAL_UID).findMany({
       status: 'published',
       filters: { isActive: true, ...WORKS_AS_MASTER_FILTER, services: { documentId: { $eq: svc.documentId } } },
-      fields: ['name', 'tier'],
+      fields: ['name', 'tier', 'onlineBooking'],
       populate: { photo: true },
       limit: 100,
     });
-    const employees = this.filterEmployeesBySelection(svc, all, variantLabel, modifierKeys);
+    const visible = all.filter(showsOnline); // снятые с сайта (s361) не считаются и «скрытыми по варианту»
+    const employees = this.filterEmployeesBySelection(svc, visible, variantLabel, modifierKeys);
+    const nearest = await this._nearestDates(svc, employees, variantLabel, modifierKeys);
     return {
       serviceId: svc.documentId,
-      hiddenByRestrictions: all.length - employees.length,
+      hiddenByRestrictions: visible.length - employees.length,
       employees: employees.map((e) => ({
         documentId: e.documentId,
         name: e.name,
         tier: e.tier === 'junior' ? 'junior' : 'senior',
         photoUrl: e.photo?.formats?.thumbnail?.url || e.photo?.url || null,
+        // ближайший свободный день; null — нет в ближайшие NEAREST_DAYS; undefined — посчитать не удалось
+        nearestDate: nearest ? nearest.get(e.documentId) ?? null : undefined,
       })),
     };
+  },
+
+  // Ближайший свободный день каждого мастера (s361): Map documentId → YYYY-MM-DD.
+  // Только подсказка в списке: не посчиталось — null, список отдаём без дат.
+  async _nearestDates(svc, employees, variantLabel, modifierKeys) {
+    if (!employees.length) return new Map();
+    try {
+      const today = pragueDateOf(new Date());
+      const { days } = await this.getAvailability({
+        serviceDocId: svc.documentId,
+        variantLabel,
+        modifierKeys,
+        employee: 'any',
+        fromDate: today,
+        toDate: addDays(today, NEAREST_DAYS),
+      });
+      const out = new Map();
+      for (const day of days) {
+        for (const slot of day.slots) {
+          for (const id of slot.employees) if (!out.has(id)) out.set(id, day.date);
+        }
+      }
+      return out;
+    } catch (e) {
+      strapi.log.warn(`nearest dates failed: ${e.message}`);
+      return null;
+    }
   },
 
   resolveVariantAndModifiers(svc, variantLabel, modifierKeys) {
@@ -375,7 +408,7 @@ export default {
     return strapi.documents(PERSONAL_UID).findMany({
       status: 'published',
       filters: { isActive: true, ...WORKS_AS_MASTER_FILTER, services: { documentId: { $eq: serviceDocId } } },
-      fields: ['name', 'tier', 'bookingPriority', 'noonaEmployeeId'],
+      fields: ['name', 'tier', 'bookingPriority', 'noonaEmployeeId', 'onlineBooking'],
       limit: 100,
     });
   },
@@ -502,14 +535,18 @@ export default {
     // ограничения по варианту/дополнениям — только публичный флоу (сайт); перенос
     // существующей брони и админ-пути (publicOnly:false) они не касаются
     const pool = publicOnly
-      ? this.filterEmployeesBySelection(svc, assigned, variantLabel, modifierKeys)
+      ? this.filterEmployeesBySelection(svc, assigned.filter(showsOnline), variantLabel, modifierKeys)
       : assigned;
     let employees = pool;
     if (employee && employee !== 'any') {
       employees = pool.filter((p) => p.documentId === employee);
       if (!employees.length) {
-        const assignedToService = assigned.some((p) => p.documentId === employee);
-        throw assignedToService
+        const found = assigned.find((p) => p.documentId === employee);
+        // снята с сайта (s361): старая ссылка или вкладка — сайт предложит «kohokoliv»
+        if (found && publicOnly && !showsOnline(found)) {
+          throw new EngineError(409, 'employee_offline', 'K této specialistce se teď online objednat nelze');
+        }
+        throw found
           ? new EngineError(400, 'employee_not_allowed', 'Master vybranou variantu nebo doplněk nedělá')
           : new EngineError(400, 'employee_service_mismatch', 'Master tuto službu nedělá');
       }
@@ -2544,6 +2581,12 @@ export default {
     return sel;
   },
 
+  // Мастер снят с сайта (s361) → клиентка сама к нему не переносит: сайт отправит звонить в салон.
+  async _assertEmployeeOnline({ employee }) {
+    const p = await strapi.documents(PERSONAL_UID).findOne({ documentId: employee, status: 'published', fields: ['onlineBooking'] });
+    if (p && !showsOnline(p)) throw new EngineError(409, 'reschedule_unavailable', 'Tuto rezervaci nelze přesunout online');
+  },
+
   // Слоты для переноса: услуга/вариант/допы/мастер берутся из самой брони,
   // её собственный интервал исключён из занятости (excludeBookingDocId).
   async manageAvailability(token, fromDate, toDate) {
@@ -2554,6 +2597,7 @@ export default {
   // Ядро availability для переноса по уже-зарезолвленной брони (токен-флоу + кабинет).
   async manageAvailabilityCore(booking, fromDate, toDate) {
     const sel = this._assertReschedulable(booking);
+    await this._assertEmployeeOnline(sel);
     return this.getAvailability({
       ...sel,
       fromDate,
@@ -2573,6 +2617,7 @@ export default {
   // сброс remindersSent, письмо + Telegram + push — как в токен-флоу.
   async rescheduleBookingCore(booking, { date, time }) {
     const sel = this._assertReschedulable(booking);
+    await this._assertEmployeeOnline(sel);
     if (!isDateStr(date)) throw new EngineError(400, 'bad_date', 'date musí být YYYY-MM-DD');
     if (!/^\d{2}:\d{2}$/.test(String(time || ''))) throw new EngineError(400, 'bad_time', 'time musí být HH:MM');
     const startMin = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));

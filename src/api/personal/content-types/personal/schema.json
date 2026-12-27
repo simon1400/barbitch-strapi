@@ -277,6 +277,15 @@
       },
       "default": false
     },
+    "onlineBooking": {
+      "type": "boolean",
+      "pluginOptions": {
+        "i18n": {
+          "localized": false
+        }
+      },
+      "default": true
+    },
     "contracts": {
       "type": "component",
       "pluginOptions": {
