@@ -34,6 +34,9 @@ const bk = (o) => ({
   price: 1000, attribution: direct, isNew: false, ratePercent: 40, service: null, ...o,
 });
 const ctx = { settings: C.DEFAULT_SETTINGS, materials: 0.03, cardShare: 0.8, avgRate: 42 };
+// правило «неплательщик с даты» по умолчанию больше не стоит (салон всегда плательщик DPH) — механизм проверяем на своём списке
+const SWITCH = { ...C.DEFAULT_SETTINGS, vat: [...C.DEFAULT_SETTINGS.vat, { from: '2027-01-01', adCoef: 1.21, vatPayer: false }] };
+const ctxSwitch = { ...ctx, settings: SWITCH };
 const run = (o) => C.computePeriod({ from: '2026-10-01', to: '2026-10-31', bookings: [], spend: [], vouchers: [], ctx, ...o });
 const spend = (o) => ({ date: '2026-10-05', platform: 'google', campaignId: PMAX, campaignName: 'Pmax | Local', costKc: 1000, ...o });
 
@@ -121,11 +124,12 @@ test('сверка с алгоритмом эталона pno-2026-12-12.md на
   assert.equal(got.totals.newClients, home.size);
 });
 
-test('маржа: закрытый визит — по факту, будущий — по ставке; DPH до и после 2027', () => {
+test('маржа: закрытый визит — по факту, будущий — по ставке; DPH по правилу на день визита', () => {
   const closed = bk({ service: { staff: 400, salon: 600, cash: false } });
   near(C.bookingMargin(closed, ctx).margin, 600 - 1000 * (21 / 121) - 30);
   near(C.bookingMargin({ ...closed, service: { staff: 400, salon: 600, cash: true } }, ctx).margin, 570);
-  near(C.bookingMargin({ ...closed, date: '2027-01-05' }, ctx).margin, 570, 'неплательщик');
+  near(C.bookingMargin({ ...closed, date: '2027-01-05' }, ctx).margin, 600 - 1000 * (21 / 121) - 30, 'по умолчанию плательщик и в 2027');
+  near(C.bookingMargin({ ...closed, date: '2027-01-05' }, ctxSwitch).margin, 570, 'неплательщик по своему правилу');
   // скидка клиентке: берём то, что салон получил, а не цену
   near(C.bookingMargin({ ...closed, service: { staff: 400, salon: 400, cash: true } }, ctx).margin, 400 - 24);
   const plan = C.bookingMargin(bk({ status: 'active', ratePercent: 45 }), ctx);
@@ -139,13 +143,16 @@ test('маржа: закрытый визит — по факту, будущи�
 });
 
 test('коэффициент DPH по датам: расход через Новый год', () => {
-  assert.equal(C.vatAt(C.DEFAULT_SETTINGS, '2026-12-31').adCoef, 1);
-  assert.equal(C.vatAt(C.DEFAULT_SETTINGS, '2027-01-01').adCoef, 1.21);
-  const r = C.computePeriod({
-    from: '2026-12-31', to: '2027-01-01', bookings: [], vouchers: [], ctx,
-    spend: [spend({ date: '2026-12-31', costKc: 100 }), spend({ date: '2027-01-01', costKc: 100 })],
-  });
-  near(r.totals.spend, 221);
+  // по умолчанию салон плательщик всегда — реклама без надбавки
+  assert.equal(C.DEFAULT_SETTINGS.vat.length, 1);
+  assert.equal(C.vatAt(C.DEFAULT_SETTINGS, '2027-01-01').adCoef, 1);
+  assert.equal(C.vatAt(C.DEFAULT_SETTINGS, '2027-06-01').vatPayer, true);
+  const days = [spend({ date: '2026-12-31', costKc: 100 }), spend({ date: '2027-01-01', costKc: 100 })];
+  near(C.computePeriod({ from: '2026-12-31', to: '2027-01-01', bookings: [], vouchers: [], ctx, spend: days }).totals.spend, 200);
+  // своё правило с даты
+  assert.equal(C.vatAt(SWITCH, '2026-12-31').adCoef, 1);
+  assert.equal(C.vatAt(SWITCH, '2027-01-01').adCoef, 1.21);
+  near(C.computePeriod({ from: '2026-12-31', to: '2027-01-01', bookings: [], vouchers: [], ctx: ctxSwitch, spend: days }).totals.spend, 221);
 });
 
 test('светофор', () => {
@@ -250,7 +257,7 @@ test('диапазоны загрузок и пропущенные дни', () 
 });
 
 test('настройки: проверка и порядок', () => {
-  const s = C.normalizeSettings({ ...C.DEFAULT_SETTINGS, vat: [...C.DEFAULT_SETTINGS.vat].reverse() });
+  const s = C.normalizeSettings({ ...SWITCH, vat: [...SWITCH.vat].reverse() });
   assert.equal(s.vat[0].from, '2000-01-01');
   const err = (o) => assert.throws(() => C.normalizeSettings({ ...C.DEFAULT_SETTINGS, ...o }), (e) => e.code === 'bad_settings');
   err({ growPno: 50 });

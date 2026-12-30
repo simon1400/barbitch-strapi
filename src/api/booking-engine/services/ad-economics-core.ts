@@ -106,11 +106,9 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  vat: [
-    { from: '2000-01-01', adCoef: 1, vatPayer: true },
-    // Chunko s.r.o.: неплательщик, но identifikovaná osoba — 21 % с рекламы Google/Meta без вычета
-    { from: '2027-01-01', adCoef: 1.21, vatPayer: false },
-  ],
+  // Салон — плательщик DPH всегда: и ИП владельца, и Chunko s.r.o. с февраля 2027 (решение владельца 30.12.2026).
+  // Список по датам оставлен: другое правило владелец добавит в настройках сам.
+  vat: [{ from: '2000-01-01', adCoef: 1, vatPayer: true }],
   growPno: 20,
   holdPno: 35,
   cutPno: 40,
