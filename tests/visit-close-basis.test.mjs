@@ -87,6 +87,7 @@ const stub = (bk, rec = null) => {
         return { prepare: async () => null, pendingFor: async () => [], appliedFor: async () => [], log() {} };
       }
       if (uid === 'api::booking-engine.booking-engine') return { adminPatchBooking: async () => ({}) };
+      if (uid === 'api::booking-engine.eet') return { visitState: async () => null, visitChanged: async () => null, visitRemoved: async () => {} };
       if (uid === 'api::calendar-log.calendar-log') return { write: async () => {} };
       throw new Error(`неожиданный сервис ${uid}`);
     },

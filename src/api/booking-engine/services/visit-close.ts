@@ -60,6 +60,8 @@ const BOOKING_FIELDS = [
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const korekceSvc = () => strapi.service('api::booking-engine.korekce-transfer');
+// EET 2.0: хуки ниже никогда не бросают — сбой EET не мешает закрыть визит
+const eetSvc = () => strapi.service('api::booking-engine.eet');
 
 /** Пустая строка/пробелы → null (чтобы не писать «» в необязательные поля). */
 const orNull = (v) => {
@@ -218,6 +220,8 @@ export default {
         : null;
     return {
       checkout: this._shape(rec, published),
+      // null — EET выключен
+      eet: await eetSvc().visitState(rec?.documentId, booking.services),
       hint: {
         fullPrice,
         paidExpected,
@@ -537,6 +541,9 @@ export default {
       });
     }
 
+    // EET: визит записан — тржба уходит сразу, ответ ждём в конце
+    const eet = eetSvc().visitChanged(created.documentId, { manual: body.eetManual === true, session });
+
     // бронь → checkedOut (реюз adminPatchBooking: arrived=true, журнал/пуш как обычно)
     if (booking.status !== 'checkedOut') {
       await strapi
@@ -560,7 +567,7 @@ export default {
       `visit-close: admin ${session?.username || '?'} closed visit for booking ${bookingDocId} → sp ${created.documentId} [${flags.join(',')}]`
     );
 
-    return { checkout: await this._readShaped(created.documentId), created: true };
+    return { checkout: await this._readShaped(created.documentId), created: true, eet: await eet };
   },
 
   /**
@@ -676,7 +683,12 @@ export default {
     strapi.log.info(
       `visit-close: admin ${session?.username || '?'} updated checkout ${spDocId} [${flags.join(',')}]`
     );
-    return { checkout: await this._readShaped(spDocId), updated: true };
+    // EET: изменилась сумма → минус старой и новая; иначе ничего
+    const eet = await eetSvc().visitChanged(spDocId, {
+      manual: 'eetManual' in body ? body.eetManual === true : undefined,
+      session,
+    });
+    return { checkout: await this._readShaped(spDocId), updated: true, eet };
   },
 
   /**
@@ -690,6 +702,7 @@ export default {
     if (await this._isPublished(rec.documentId)) return { deleted: false, published: true };
     await this._undoKorekce(rec, bookingDocId, null);
     await strapi.documents(SP_UID).delete({ documentId: rec.documentId });
+    await eetSvc().visitRemoved(rec.documentId);
     strapi.log.info(`visit-close: removed draft checkout ${rec.documentId} with booking ${bookingDocId}`);
     return { deleted: true };
   },
@@ -727,6 +740,7 @@ export default {
 
     await this._undoKorekce(rec, bookingDocId, session);
     await strapi.documents(SP_UID).delete({ documentId: spDocId });
+    await eetSvc().visitRemoved(spDocId, session);
 
     if (bookingDocId) {
       await strapi

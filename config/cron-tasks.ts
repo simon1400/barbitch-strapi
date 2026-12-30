@@ -378,6 +378,37 @@ export default {
       tz: 'Europe/Prague',
     },
   },
+  // EET 2.0 (docs/eet/EET_PLAN.md): досылка тржеб, на которые FS ещё не ответила, и push владельцу
+  // о зависших дольше 2 ч. Выключено по умолчанию: ТОЛЬКО env EET_ENABLED=true (проверяет сервис).
+  eetRetry: {
+    task: async ({ strapi }) => {
+      if (process.env.EET_ENABLED !== 'true') return;
+      try {
+        const res = await strapi.service('api::booking-engine.eet').retryPending();
+        if (res.sent || res.waiting) strapi.log.info(`eet retry: ${JSON.stringify(res)}`);
+      } catch (e) {
+        strapi.log.error(`eet retry cron failed: ${(e as Error).message}`);
+      }
+    },
+    options: {
+      rule: '* * * * *', // каждую минуту
+      tz: 'Europe/Prague',
+    },
+  },
+  eetCertificates: {
+    task: async ({ strapi }) => {
+      if (process.env.EET_ENABLED !== 'true') return;
+      try {
+        await strapi.service('api::booking-engine.eet').checkCertificates();
+      } catch (e) {
+        strapi.log.error(`eet certificates cron failed: ${(e as Error).message}`);
+      }
+    },
+    options: {
+      rule: '0 9 * * *', // каждый день 09:00
+      tz: 'Europe/Prague',
+    },
+  },
   dailyDigest: {
     task: async ({ strapi }) => {
       try {

@@ -1,0 +1,121 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eet_receipts",
+  "info": {
+    "singularName": "eet-receipt",
+    "pluralName": "eet-receipts",
+    "displayName": "EET tržby",
+    "description": "Zprávy odeslané do EET 2.0 (docs/eet/EET_PLAN.md). Ručně neměnit ani nemazat: oprava = záporná tržba z administrace. Částky v haléřích. liveKey = platná tržba zdroje (prázdné = stornovaná / nahrazená). EIČ zde není — jen klíč plátce."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "kind": {
+      "type": "enumeration",
+      "enum": ["visit", "voucher_sale", "storno"],
+      "required": true
+    },
+    "sourceType": {
+      "type": "enumeration",
+      "enum": ["visit", "voucher"],
+      "required": true
+    },
+    "sourceDocId": {
+      "type": "string",
+      "required": true
+    },
+    "label": {
+      "type": "string"
+    },
+    "sourceDate": {
+      "type": "date"
+    },
+    "stornoOf": {
+      "type": "string"
+    },
+    "liveKey": {
+      "type": "string",
+      "column": { "unique": true }
+    },
+    "env": {
+      "type": "enumeration",
+      "enum": ["playground", "production"],
+      "required": true
+    },
+    "eetStatus": {
+      "type": "enumeration",
+      "enum": ["pending", "sent", "rejected", "skipped"],
+      "required": true
+    },
+    "payerKey": {
+      "type": "string"
+    },
+    "idJednotky": {
+      "type": "string"
+    },
+    "idPokl": {
+      "type": "string"
+    },
+    "poradCis": {
+      "type": "string",
+      "column": { "unique": true }
+    },
+    "datTrzby": {
+      "type": "datetime",
+      "required": true
+    },
+    "celkHal": {
+      "type": "integer",
+      "required": true
+    },
+    "cerpHal": {
+      "type": "integer"
+    },
+    "urcenoHal": {
+      "type": "integer"
+    },
+    "payMethod": {
+      "type": "enumeration",
+      "enum": ["cash", "card"]
+    },
+    "attempts": {
+      "type": "integer",
+      "default": 0
+    },
+    "firstTriedAt": {
+      "type": "datetime"
+    },
+    "lastTriedAt": {
+      "type": "datetime"
+    },
+    "lockedUntil": {
+      "type": "datetime"
+    },
+    "lastUuid": {
+      "type": "string"
+    },
+    "sentAt": {
+      "type": "datetime"
+    },
+    "pok": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "json"
+    },
+    "lastErrorCode": {
+      "type": "integer"
+    },
+    "lastError": {
+      "type": "string"
+    },
+    "notifiedAt": {
+      "type": "datetime"
+    },
+    "actor": {
+      "type": "string"
+    }
+  }
+}

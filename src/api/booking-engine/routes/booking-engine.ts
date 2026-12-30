@@ -71,6 +71,14 @@ export default {
     admin('POST', '/engine/admin/bookings/:id/checkout', 'booking-engine.adminCheckoutCreate'),
     admin('PATCH', '/engine/admin/checkout/:id', 'booking-engine.adminCheckoutPatch'),
     admin('DELETE', '/engine/admin/checkout/:id', 'booking-engine.adminCheckoutDelete'),
+    // EET 2.0: сводка дня — руководство; остальное — только владелец
+    admin('GET', '/engine/admin/eet/summary', 'booking-engine.adminEetSummary'),
+    admin('GET', '/engine/admin/eet/day', 'booking-engine.adminEetDay'),
+    admin('POST', '/engine/admin/eet/verify', 'booking-engine.adminEetVerify'),
+    admin('POST', '/engine/admin/eet/receipts/:id/retry', 'booking-engine.adminEetRetry'),
+    admin('POST', '/engine/admin/eet/receipts/:id/storno', 'booking-engine.adminEetStorno'),
+    admin('POST', '/engine/admin/eet/visits/:id', 'booking-engine.adminEetVisit'),
+    admin('POST', '/engine/admin/eet/vouchers/:id', 'booking-engine.adminEetVoucher'),
     // бесплатная коррекция (s210): визиты клиента для селекта «Korekce po návštěvě»
     admin('GET', '/engine/admin/bookings/:id/korekce-candidates', 'booking-engine.adminKorekceCandidates'),
     // лояльность bitchcard в календаре: награды клиента брони + применить/снять скидку по коду

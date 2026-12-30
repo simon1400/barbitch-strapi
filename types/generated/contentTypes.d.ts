@@ -1306,7 +1306,7 @@ export interface ApiClientLoginTokenClientLoginToken
   extends Struct.CollectionTypeSchema {
   collectionName: 'client_login_tokens';
   info: {
-    description: '\u041E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u044B\u0435 magic-link \u0442\u043E\u043A\u0435\u043D\u044B \u0432\u0445\u043E\u0434\u0430 \u0432 \u043B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442 \u043A\u043B\u0438\u0435\u043D\u0442\u0430 (\u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E sha256-\u0445\u044D\u0448, TTL 15 \u043C\u0438\u043D)';
+    description: '\u041E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u044B\u0435 \u0442\u043E\u043A\u0435\u043D\u044B \u0432\u0445\u043E\u0434\u0430 \u0432 \u043B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442 \u043A\u043B\u0438\u0435\u043D\u0442\u0430: \u0441\u0441\u044B\u043B\u043A\u0430 + \u043A\u043E\u0434 \u0438\u0437 6 \u0446\u0438\u0444\u0440 \u0438\u0437 \u0442\u043E\u0433\u043E \u0436\u0435 \u043F\u0438\u0441\u044C\u043C\u0430 (\u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0445\u044D\u0448\u0438, TTL 15 \u043C\u0438\u043D)';
     displayName: 'Login-\u0442\u043E\u043A\u0435\u043D\u044B \u043A\u0430\u0431\u0438\u043D\u0435\u0442\u0430 (\u043A\u043B\u0438\u0435\u043D\u0442\u044B)';
     pluralName: 'client-login-tokens';
     singularName: 'client-login-token';
@@ -1316,6 +1316,8 @@ export interface ApiClientLoginTokenClientLoginToken
   };
   attributes: {
     client: Schema.Attribute.Relation<'manyToOne', 'api::client.client'>;
+    codeAttempts: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    codeHash: Schema.Attribute.String & Schema.Attribute.Private;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1408,6 +1410,7 @@ export interface ApiClientClient extends Struct.CollectionTypeSchema {
     marketingConsent: Schema.Attribute.Boolean &
       Schema.Attribute.DefaultTo<false>;
     marketingConsentAt: Schema.Attribute.DateTime;
+    marketingNotice: Schema.Attribute.JSON;
     name: Schema.Attribute.String & Schema.Attribute.Required;
     noonaCustomerId: Schema.Attribute.String & Schema.Attribute.Unique;
     notes: Schema.Attribute.Text;
@@ -1754,6 +1757,70 @@ export interface ApiCostCost extends Struct.CollectionTypeSchema {
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+  };
+}
+
+export interface ApiEetReceiptEetReceipt extends Struct.CollectionTypeSchema {
+  collectionName: 'eet_receipts';
+  info: {
+    description: 'Zpr\u00E1vy odeslan\u00E9 do EET 2.0 (docs/eet/EET_PLAN.md). Ru\u010Dn\u011B nem\u011Bnit ani nemazat: oprava = z\u00E1porn\u00E1 tr\u017Eba z administrace. \u010C\u00E1stky v hal\u00E9\u0159\u00EDch. liveKey = platn\u00E1 tr\u017Eba zdroje (pr\u00E1zdn\u00E9 = stornovan\u00E1 / nahrazen\u00E1). EI\u010C zde nen\u00ED \u2014 jen kl\u00ED\u010D pl\u00E1tce.';
+    displayName: 'EET tr\u017Eby';
+    pluralName: 'eet-receipts';
+    singularName: 'eet-receipt';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    actor: Schema.Attribute.String;
+    attempts: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    celkHal: Schema.Attribute.Integer & Schema.Attribute.Required;
+    cerpHal: Schema.Attribute.Integer;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    datTrzby: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    eetStatus: Schema.Attribute.Enumeration<
+      ['pending', 'sent', 'rejected', 'skipped']
+    > &
+      Schema.Attribute.Required;
+    env: Schema.Attribute.Enumeration<['playground', 'production']> &
+      Schema.Attribute.Required;
+    firstTriedAt: Schema.Attribute.DateTime;
+    idJednotky: Schema.Attribute.String;
+    idPokl: Schema.Attribute.String;
+    kind: Schema.Attribute.Enumeration<['visit', 'voucher_sale', 'storno']> &
+      Schema.Attribute.Required;
+    label: Schema.Attribute.String;
+    lastError: Schema.Attribute.String;
+    lastErrorCode: Schema.Attribute.Integer;
+    lastTriedAt: Schema.Attribute.DateTime;
+    lastUuid: Schema.Attribute.String;
+    liveKey: Schema.Attribute.String;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::eet-receipt.eet-receipt'
+    > &
+      Schema.Attribute.Private;
+    lockedUntil: Schema.Attribute.DateTime;
+    notifiedAt: Schema.Attribute.DateTime;
+    payerKey: Schema.Attribute.String;
+    payMethod: Schema.Attribute.Enumeration<['cash', 'card']>;
+    pok: Schema.Attribute.String;
+    poradCis: Schema.Attribute.String;
+    publishedAt: Schema.Attribute.DateTime;
+    sentAt: Schema.Attribute.DateTime;
+    sourceDate: Schema.Attribute.Date;
+    sourceDocId: Schema.Attribute.String & Schema.Attribute.Required;
+    sourceType: Schema.Attribute.Enumeration<['visit', 'voucher']> &
+      Schema.Attribute.Required;
+    stornoOf: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    urcenoHal: Schema.Attribute.Integer;
+    warnings: Schema.Attribute.JSON;
   };
 }
 
@@ -2826,7 +2893,7 @@ export interface ApiReviewRequestLogReviewRequestLog
 export interface ApiRewardReward extends Struct.CollectionTypeSchema {
   collectionName: 'rewards';
   info: {
-    description: '\u0421\u0442\u0443\u043F\u0435\u043D\u0438 \u0442\u0440\u0435\u043A\u0430 bitchcard: \u043F\u043E\u0440\u043E\u0433 K\u010D \u2192 \u0441\u043A\u0438\u0434\u043A\u0430/\u0444\u0438\u043A\u0441. \u0421\u0438\u0434 2026: 3000\u219220%, 5000\u2192400 K\u010D, 8000\u219250%';
+    description: '\u0421\u0442\u0443\u043F\u0435\u043D\u0438 \u0442\u0440\u0435\u043A\u0430 bitchcard: \u043F\u043E\u0440\u043E\u0433 \u2192 \u0441\u043A\u0438\u0434\u043A\u0430/\u0444\u0438\u043A\u0441. thresholdKc = \u043D\u0430\u043A\u043B\u0435\u0439\u043A\u0438 \u00D7 1000 (3000 = 3 \u043D\u0430\u043A\u043B\u0435\u0439\u043A\u0438) \u0438 \u0441 2027 \u041D\u0415 \u043C\u0435\u043D\u044F\u0435\u0442\u0441\u044F: \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u043E\u0440\u043E\u0433 \u0433\u043E\u0434\u0430 \u0441\u0447\u0438\u0442\u0430\u0435\u0442 utils/loyalty-rules.ts (\u0441 1.1.2027 \u043D\u0430\u043A\u043B\u0435\u0439\u043A\u0430 \u0437\u0430 2 000 K\u010D)';
     displayName: '\u041B\u043E\u044F\u043B\u044C\u043D\u043E\u0441\u0442\u044C \u2014 \u043D\u0430\u0433\u0440\u0430\u0434\u044B (\u0442\u0440\u0435\u043A bitchcard)';
     pluralName: 'rewards';
     singularName: 'reward';
@@ -3683,7 +3750,17 @@ export interface ApiUnsubscribeUnsubscribeLog
       'api::unsubscribe.unsubscribe-log'
     > &
       Schema.Attribute.Private;
-    origin: Schema.Attribute.Enumeration<['comeback', 'review', 'campaign']>;
+    origin: Schema.Attribute.Enumeration<
+      [
+        'comeback',
+        'review',
+        'campaign',
+        'confirmation',
+        'booking',
+        'voucher',
+        'cabinet',
+      ]
+    >;
     publishedAt: Schema.Attribute.DateTime;
     reason: Schema.Attribute.Enumeration<
       [
@@ -3698,7 +3775,7 @@ export interface ApiUnsubscribeUnsubscribeLog
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    via: Schema.Attribute.Enumeration<['link', 'one_click']>;
+    via: Schema.Attribute.Enumeration<['link', 'one_click', 'form']>;
   };
 }
 
@@ -3812,6 +3889,7 @@ export interface ApiVoucherPaymentVoucherPayment
       Schema.Attribute.Private;
     mailError: Schema.Attribute.Text;
     mailSentAt: Schema.Attribute.DateTime;
+    marketingNotice: Schema.Attribute.JSON;
     method: Schema.Attribute.String;
     paidAt: Schema.Attribute.DateTime;
     paymentStatus: Schema.Attribute.Enumeration<
@@ -4626,6 +4704,7 @@ declare module '@strapi/strapi' {
       'api::cost-file.cost-file': ApiCostFileCostFile;
       'api::cost-request.cost-request': ApiCostRequestCostRequest;
       'api::cost.cost': ApiCostCost;
+      'api::eet-receipt.eet-receipt': ApiEetReceiptEetReceipt;
       'api::email-campaign-log.email-campaign-log': ApiEmailCampaignLogEmailCampaignLog;
       'api::extra-profit.extra-profit': ApiExtraProfitExtraProfit;
       'api::firm-inquiry.firm-inquiry': ApiFirmInquiryFirmInquiry;

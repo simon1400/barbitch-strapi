@@ -289,8 +289,11 @@ export default {
         // handover bez e-mailu: nic se neposílá (voucher má zákaznice v ruce)
         mailSent: delivery === 'handover',
         mailError: null,
+        eet: null,
       };
       salonSales.set(requestId, sale);
+      // EET 2.0: zaplaceno na místě → tržba (nikdy nevyhazuje chybu; vypnuté EET = null)
+      sale.eet = await strapi.service('api::booking-engine.eet').voucherSold(voucher.documentId, { payMethod, session });
       strapi.log.info(`voucher salon: ${idVoucher} · ${item.price} Kč${surcharge ? ` + ${surcharge} Kč (${delivery})` : ''} · ${payMethod} · ${by}`);
 
       void strapi

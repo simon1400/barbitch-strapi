@@ -94,11 +94,20 @@ const homeSvc = () => strapi.service('api::booking-engine.home');
 const firmInquiriesSvc = () => strapi.service('api::booking-engine.firm-inquiries');
 const voucherPaymentsSvc = () => strapi.service('api::booking-engine.voucher-payments');
 const adEconomicsSvc = () => strapi.service('api::booking-engine.ad-economics');
+const eetSvc = () => strapi.service('api::booking-engine.eet');
 const voucherFulfillmentSvc = () => strapi.service('api::booking-engine.voucher-fulfillment');
 
 // personal.documentId сотрудника сессии: по связи учётки, без связи — по имени (s229, §5а.1)
 const resolveSessionPersonalDocId = async (session) =>
   (await findSessionPersonal(strapi, session))?.documentId || null;
+
+const eetDate = (ctx) => {
+  const date = String(ctx.query.date || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))) return date;
+  ctx.status = 400;
+  ctx.body = { error: { status: 400, code: 'bad_date', message: 'Neplatné datum' } };
+  return null;
+};
 
 const parseModifiers = (raw) => {
   if (!raw) return [];
@@ -583,6 +592,64 @@ export default {
     const session = requireAdmin(ctx);
     if (!session) return;
     await handle(ctx, () => visitCloseSvc().remove(ctx.params.id, session));
+  },
+
+  // ── EET 2.0 (docs/eet/EET_PLAN.md) ──
+
+  // GET /api/engine/admin/eet/summary?date= — сводка дня для «Uzavření směny» (руководство)
+  async adminEetSummary(ctx) {
+    const session = requireManagement(ctx);
+    if (!session) return;
+    const date = eetDate(ctx);
+    if (!date) return;
+    ctx.set('Cache-Control', 'no-store');
+    await handle(ctx, () => eetSvc().daySummary(date));
+  },
+
+  // GET /api/engine/admin/eet/day?date= — страница владельца
+  async adminEetDay(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    const date = eetDate(ctx);
+    if (!date) return;
+    ctx.set('Cache-Control', 'no-store');
+    await handle(ctx, () => eetSvc().ownerDay(date));
+  },
+
+  // POST /api/engine/admin/eet/verify — проверочное сообщение (overeni=true)
+  async adminEetVerify(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    await handle(ctx, () => eetSvc().verify());
+  },
+
+  // POST /api/engine/admin/eet/receipts/:id/retry
+  async adminEetRetry(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    await handle(ctx, () => eetSvc().retry(ctx.params.id));
+  },
+
+  // POST /api/engine/admin/eet/receipts/:id/storno — возврат за ваучер / визит удалён мимо админки
+  async adminEetStorno(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    await handle(ctx, () => eetSvc().storno(ctx.params.id, session));
+  },
+
+  // POST /api/engine/admin/eet/visits/:id {manual?} — дослать визит, которого в EET нет
+  async adminEetVisit(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    const manual = typeof ctx.request.body?.manual === 'boolean' ? ctx.request.body.manual : undefined;
+    await handle(ctx, () => eetSvc().syncVisit(ctx.params.id, { manual, session }));
+  },
+
+  // POST /api/engine/admin/eet/vouchers/:id — ваучер, заведённый руками, но оплаченный на месте
+  async adminEetVoucher(ctx) {
+    const session = requireOwner(ctx);
+    if (!session) return;
+    await handle(ctx, () => eetSvc().voucherSold(ctx.params.id, { session, strict: true }));
   },
 
   // GET /api/engine/admin/bookings/:id/korekce-candidates — визиты того же клиента за
