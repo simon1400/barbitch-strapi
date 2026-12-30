@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { useFetchClient } from '@strapi/strapi/admin';
 
 type Status = { type: 'success' | 'error'; message: string } | null;
 
@@ -31,24 +32,15 @@ const BackupPage = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const getToken = () => localStorage.getItem('jwtToken');
+  // Клиент панели сам берёт токен (localStorage или cookie) и обновляет истёкший.
+  const { get, post } = useFetchClient();
 
   const handleDownload = async () => {
     setDownloadLoading(true);
     setDownloadStatus(null);
 
     try {
-      const response = await fetch('/backup/download', {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-
-      if (!response.ok) {
-        let msg = response.statusText;
-        try { const e = await response.json(); msg = e?.error?.message || e?.message || msg; } catch (_) {}
-        throw new Error(msg);
-      }
-
-      const blob = await response.blob();
+      const { data: blob } = await get('/backup/download', { responseType: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -91,17 +83,7 @@ const BackupPage = () => {
       }
       if (!parsed?.tables) throw new Error('Invalid backup format: missing "tables" field');
 
-      const response = await fetch('/backup/restore', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: fileContent,
-      });
-
-      const result = await response.json();
-      if (!response.ok) throw new Error(result?.error || response.statusText);
+      const { data: result } = await post('/backup/restore', parsed);
 
       setRestoreStatus({
         type: 'success',

@@ -1,4 +1,5 @@
 // import type { Core } from '@strapi/strapi';
+import { denySuperAdmin } from './utils/panel-admin';
 
 export default {
   /**
@@ -22,10 +23,10 @@ export default {
         return next();
       }
 
-      const authHeader = ctx.headers?.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
-        ctx.status = 401;
-        ctx.body = JSON.stringify({ error: 'Unauthorized' });
+      const denied = await denySuperAdmin(strapi, ctx.headers?.authorization);
+      if (denied) {
+        ctx.status = denied;
+        ctx.body = { error: { status: denied, message: denied === 403 ? 'Super Admin only' : 'Unauthorized' } };
         return;
       }
 
@@ -73,7 +74,7 @@ export default {
         ctx.body = json;
       } catch (e: any) {
         ctx.status = 500;
-        ctx.body = JSON.stringify({ error: e.message });
+        ctx.body = { error: { status: 500, message: e.message } };
       }
     });
 
@@ -83,10 +84,10 @@ export default {
         return next();
       }
 
-      const authHeader = ctx.headers?.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
-        ctx.status = 401;
-        ctx.body = JSON.stringify({ error: 'Unauthorized' });
+      const denied = await denySuperAdmin(strapi, ctx.headers?.authorization);
+      if (denied) {
+        ctx.status = denied;
+        ctx.body = { error: { status: denied, message: denied === 403 ? 'Super Admin only' : 'Unauthorized' } };
         return;
       }
 
@@ -108,13 +109,13 @@ export default {
         }
       } catch (e: any) {
         ctx.status = 400;
-        ctx.body = JSON.stringify({ error: 'Invalid JSON: ' + e.message });
+        ctx.body = { error: { status: 400, message: 'Invalid JSON: ' + e.message } };
         return;
       }
 
       if (!backup?.tables || typeof backup.tables !== 'object') {
         ctx.status = 400;
-        ctx.body = JSON.stringify({ error: 'Invalid backup format' });
+        ctx.body = { error: { status: 400, message: 'Invalid backup format' } };
         return;
       }
 
@@ -175,7 +176,7 @@ export default {
         });
       } catch (e: any) {
         ctx.status = 500;
-        ctx.body = JSON.stringify({ error: e.message });
+        ctx.body = { error: { status: 500, message: e.message } };
       } finally {
         try {
           if (dbClient === 'postgres') {
