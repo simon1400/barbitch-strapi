@@ -44,6 +44,17 @@ test('datTrzbyFor: до часа после конца брони — сейча
   assert.equal(c.datTrzbyFor(NOW, 'мусор'), NOW);
 });
 
+test('chainEnd: брони подряд — конец последней, перерыв больше часа цепочку рвёт', () => {
+  const b = (s, e) => ({ startsAt: `2027-01-15T${s}:00Z`, endsAt: `2027-01-15T${e}:00Z` });
+  const end = (list) => c.chainEnd('2027-01-15T12:00:00Z', list).toISOString().slice(11, 16);
+  assert.equal(end([]), '12:00');
+  assert.equal(end([b('10:00', '12:00'), b('12:00', '14:00')]), '14:00');
+  assert.equal(end([b('15:00', '16:00'), b('13:00', '14:00')]), '16:00'); // порядок в ответе базы не важен
+  assert.equal(end([b('13:01', '14:00')]), '12:00');
+  assert.equal(end([b('08:00', '09:00')]), '12:00');
+  assert.equal(end([b('11:00', '13:00'), { startsAt: null, endsAt: null }]), '13:00'); // два мастера сразу
+});
+
 const payer = (key, from, extra = {}) => ({ key, from, eic: 'CZ00000019', idJednotky: '11', idPokl: 'ADMIN-1', keyPath: '/k', certPath: '/c', ...extra });
 
 test('плательщик по дню оплаты в Праге', () => {

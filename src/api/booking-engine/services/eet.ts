@@ -20,6 +20,7 @@ import {
   SOAP_ACTION,
   buildTrzba,
   certInfo,
+  chainEnd,
   datTrzbyFor,
   eetConfig,
   isRehearsalLeftover,
@@ -37,6 +38,7 @@ import {
 const UID = 'api::eet-receipt.eet-receipt';
 const SP_UID = 'api::service-provided.service-provided';
 const VOUCHER_UID = 'api::voucher.voucher';
+const BOOKING_UID = 'api::booking.booking';
 
 const TIMEOUT_MS = 4000;
 /** Дольше любой попытки: упавший посреди отправки процесс не держит тржбу навсегда. */
@@ -202,10 +204,28 @@ export default {
       documentId: spDocId,
       status: 'draft',
       populate: {
-        booking: { fields: ['endsAt', 'services', 'date'] },
+        booking: { fields: ['endsAt', 'services', 'date'], populate: { client: { fields: ['id'] } } },
         voucher: { fields: ['sum', 'serviceName'] },
       },
     });
+  },
+
+  /** До какого времени клиентка была в салоне: с учётом её следующих броней подряд. */
+  async _visitEnd(booking) {
+    const end = booking?.endsAt;
+    // Закрыли вовремя или клиентка в брони не указана — искать нечего
+    if (!end || !booking.client || datTrzbyFor(new Date(), end).getTime() !== new Date(end).getTime()) return end;
+    try {
+      const sameDay = await strapi.documents(BOOKING_UID).findMany({
+        filters: { client: { documentId: booking.client.documentId }, date: booking.date, status: { $notIn: ['cancelled', 'noshow'] } },
+        fields: ['startsAt', 'endsAt'],
+        limit: 50,
+      });
+      return chainEnd(end, sameDay);
+    } catch (e) {
+      strapi.log.error(`eet: bookings of the day not read: ${e.message}`);
+      return end;
+    }
   },
 
   _visitAmounts(rec) {
@@ -220,6 +240,7 @@ export default {
       const rec = await this._loadVisit(spDocId);
       if (!rec) throw new EetError(404, 'visit_not_found', 'Návštěva nenalezena');
       const { amounts, reason } = this._visitAmounts(rec);
+      const visitEnd = await this._visitEnd(rec.booking);
       const ids = await this._apply(cfg, {
         type: 'visit',
         docId: spDocId,
@@ -228,7 +249,7 @@ export default {
         label: String(rec.clientName || '').slice(0, 200),
         sourceDate: rec.date,
         payMethod: rec.cash === false ? 'card' : 'cash',
-        datTrzby: datTrzbyFor(new Date(), rec.booking?.endsAt),
+        datTrzby: datTrzbyFor(new Date(), visitEnd),
         actor: session?.username || null,
       });
       await Promise.all(ids.map((id) => this._send(id)));

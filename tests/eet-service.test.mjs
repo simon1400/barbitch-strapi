@@ -29,7 +29,7 @@ const pem = (name) => {
 pem('k');
 const payer = (key, from, eic) => ({ key, from, eic, idJednotky: '11', idPokl: 'ADMIN-1', keyPath: `${dir}/k.key`, certPath: `${dir}/k.crt` });
 
-let rows, visits, vouchers, messages, pushes, logs, reply;
+let rows, visits, vouchers, messages, pushes, logs, reply, dayBookings;
 
 const cmp = (a, op, b) => {
   const v = a instanceof Date ? a.getTime() : a;
@@ -53,7 +53,7 @@ const query = {
 const attr = (xml, n) => xml.match(new RegExp(`\\b${n}="([^"]*)"`))?.[1];
 
 beforeEach((t) => {
-  rows = []; visits = {}; vouchers = {}; messages = []; pushes = []; logs = [];
+  dayBookings = () => []; rows = []; visits = {}; vouchers = {}; messages = []; pushes = []; logs = [];
   reply = () => '<Odpoved><Potvrzeni pok="p-ff"/></Odpoved>';
   Object.assign(process.env, {
     EET_ENABLED: 'true', EET_ENV: 'playground', EET_START: '2027-01-01', EET_URL: '',
@@ -68,6 +68,7 @@ beforeEach((t) => {
     log: { info: log, warn: log, error: log },
     db: { query: () => query, transaction: (fn) => fn() },
     documents: (uid) => ({
+      findMany: async (q) => dayBookings(q),
       findOne: async ({ documentId }) => (uid.includes('voucher') ? vouchers : visits)[documentId] ?? null,
       create: async ({ data }) => {
         if (data.liveKey && rows.some((r) => r.liveKey === data.liveKey)) throw new Error('unique liveKey');
@@ -102,6 +103,29 @@ test('сеть упала → pending → досылка: тот же номер
   for (const n of ['porad_cis', 'dat_trzby', 'celk_trzba', 'id_pokl', 'id_jednotky', 'eic_popl']) assert.equal(new Set(messages.map((m) => attr(m, n))).size, 1, n);
   assert.equal(new Set(messages.map((m) => attr(m, 'uuid_zpravy'))).size, 3);
   assert.deepEqual(messages.map((m) => attr(m, 'prvni_zaslani')), ['true', 'false', 'false']);
+});
+
+test('две услуги подряд, оплата в конце: у обеих тржб время оплаты, а не конец первой брони', async (t) => {
+  at(t, '2027-01-15T14:05:00Z');
+  const client = { documentId: 'c1' };
+  const chain = [{ startsAt: '2027-01-15T10:00:00Z', endsAt: '2027-01-15T12:00:00Z' }, { startsAt: '2027-01-15T12:00:00Z', endsAt: '2027-01-15T14:00:00Z' }];
+  const asked = [];
+  dayBookings = (q) => (asked.push(q.filters), chain);
+  const paid = (id, b) => visit(id, { booking: { ...b, date: '2027-01-15', client } });
+  paid('v1', chain[0]); paid('v2', chain[1]);
+  await svc.visitChanged('v1');
+  await svc.visitChanged('v2');
+  assert.deepEqual(rows.map((r) => new Date(r.datTrzby).toISOString()), ['2027-01-15T14:05:00.000Z', '2027-01-15T14:05:00.000Z']);
+  assert.equal(asked.length, 1); // вовремя закрытая бронь лишнего запроса не делает
+  assert.deepEqual(asked[0].client, client);
+  // забыли закрыть до вечера → конец последней услуги; база не ответила → прежнее правило
+  t.mock.timers.setTime(new Date('2027-01-15T19:00:00Z').getTime());
+  paid('v3', chain[0]);
+  await svc.visitChanged('v3');
+  dayBookings = () => { throw new Error('db'); };
+  paid('v4', chain[0]);
+  await svc.visitChanged('v4');
+  assert.deepEqual(rows.slice(2).map((r) => new Date(r.datTrzby).toISOString().slice(11, 16)), ['14:00', '12:00']);
 });
 
 test('EIČ не попадает ни в базу, ни в лог, ни в ответ', async (t) => {

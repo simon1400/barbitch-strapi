@@ -68,6 +68,23 @@ export const datTrzbyFor = (now: Date, bookingEndsAt?: Date | string | null): Da
   return now.getTime() - end.getTime() > LATE_CLOSE_MIN * 60_000 ? end : now;
 };
 
+/**
+ * Конец последней из броней клиентки, идущих подряд (перерыв до часа): за несколько услуг она
+ * платит один раз, в конце. Без этого первая бронь выглядела бы «закрытой поздно».
+ */
+export const chainEnd = (
+  bookingEndsAt: Date | string,
+  sameDay: Array<{ startsAt?: Date | string | null; endsAt?: Date | string | null }>
+): Date => {
+  let end = new Date(bookingEndsAt).getTime();
+  const rest = sameDay
+    .map((b) => [b.startsAt ? new Date(b.startsAt).getTime() : NaN, b.endsAt ? new Date(b.endsAt).getTime() : NaN])
+    .filter(([s, e]) => !Number.isNaN(s) && !Number.isNaN(e))
+    .sort((a, b) => a[0] - b[0]);
+  for (const [s, e] of rest) if (s <= end + LATE_CLOSE_MIN * 60_000 && e > end) end = e;
+  return new Date(end);
+};
+
 /** Тржба 2026 года, о которой узнали уже в 2027-м: в FS ничего не шлём. */
 export const isRehearsalLeftover = (datTrzby: Date, now: Date): boolean => datTrzby < LEGAL_START && now >= LEGAL_START;
 
